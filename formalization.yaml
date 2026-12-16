@@ -1,0 +1,65 @@
+version: "v0.4"
+project:
+  name: "A logarithmic mean-square criterion for the squarefree counting error"
+  description: "Let E(x) be the number of squarefree positive integers up to x minus 6x/π². We study the integral of |E(x)|² x^(−3/2) from 1 to X, divided by log X. Boundedness along a single sequence tending to infinity forces the Riemann hypothesis, simplicity of the nontrivial zeta zeros ρ and convergence of the sum of |ζ(ρ/2)/(ρ ζ′(ρ))|². Under these three conditions the mean tends to that sum. If any condition fails the mean tends to positive infinity."
+  authors: ["Ranbaixin"]
+  responsible_maintainers: ["Ranbaixin"]
+  license: "Apache-2.0"
+classification:
+  arxiv: ["math.NT", "math.CA"]
+  msc2020: ["11N37", "11M26", "42A75"]
+sources:
+  - title: "A logarithmic mean-square criterion for the squarefree counting error"
+    type: "paper"
+    location: "https://github.com/Ranbaixin/squarefree-mean-square/blob/5fb2a0d268d612d82be72c56f15b7ddbf38e6c06/PAPER.md"
+    authors: ["Ranbaixin"]
+    relationship: "adapts"
+    note: "Formalizes the logarithmic mean-square criterion of Theorem 1. The proof uses direct coefficient extraction from a truncated Laplace transform, locally removes zeta zeros and reflects the smoothed transform across a shifted line."
+  - title: "Erdős Problem 969"
+    type: "web discussion"
+    relationship: "background"
+    location: "https://www.erdosproblems.com/969"
+    note: "Asks about pointwise growth of the squarefree counting error."
+  - title: "The distribution of k-free numbers and the derivative of the Riemann zeta-function"
+    type: "paper"
+    relationship: "background"
+    location: "https://arxiv.org/abs/1408.0429v2"
+    note: "Theorems 1–3 and Lemmas 6–7 give context for the moment bounds, the constant and the necessary conditions."
+    authors: ["Xianchang Meng"]
+  - title: "On the mean value of arithmetic error terms"
+    type: "paper"
+    relationship: "background"
+    location: "https://doi.org/10.1556/314.2022.00007"
+    note: "See Theorem (2.3) and Corollary 2.4 for the connection between poles and mean bounds."
+    authors: ["János Pintz"]
+  - title: "A proof of a sumset conjecture of Erdős"
+    type: "paper"
+    relationship: "background"
+    location: "https://annals.math.princeton.edu/wp-content/uploads/annals-v189-n2-p04-s.pdf#page=13"
+    note: "Lemma 3.3 gives a discrete analogue of the Bessel argument."
+    authors: ["Joel Moreira", "Florian K. Richter", "Donald Robertson"]
+related_formalizations:
+  - id: "https://github.com/lefttosolve2/open-math-agents/pull/265710"
+    relationship: "other"
+    note: "An envelope construction for the pointwise question. The present statements concern logarithmic means. Compared at ba74f692e8a5540b41f676613b602a4e560b938c. No proof code was taken from this submission."
+  - id: "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-11-000036&version=1"
+    relationship: "other"
+    note: "A Lean proof of the Evelyn–Linfoot pointwise lower bound. The mean-square obstruction studied here has different hypotheses and conclusions."
+status:
+  scope: "The two alternatives for the logarithmic mean square in Theorem 1, including the implication from a bounded subsequence. The joint truth of the three conditions, pointwise order, limiting distribution and the clustered-frequency example are outside the scope."
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms: ["Classical.choice", "Quot.sound", "propext"]
+automation:
+  methods:
+    - method: "agent"
+      models: ["OpenAI GPT-6.3 Astra"]
+      framework: "OpenAI Codex"
+      tool_setup: "Lean 4.35.0 and Mathlib with offline kernel and comparator checks."
+      prompting_notes: "An agent developed proofs from the released manuscript. A separate coordinating session checked statements, scope, build and replay."
+fidelity:
+  divergences: "The necessity proof uses a bounded regularization and a maximum principle in place of the isolating kernel. The sufficiency proof uses local finite factors, normalized logarithms and an elementary gamma ratio bound. The contour moves to real part 1/8 in the Dirichlet variable, avoiding the pole at zero. Norms and means in the time variable use a forward smoothing kernel."
+review:
+  status: "agent-reviewed"
+  reviewers: ["OpenAI Codex"]
+  notes: "Independent agent review of the underlying paper, followed by comparison of the formal statements with the cited sections and local verification. No human peer review is claimed."
