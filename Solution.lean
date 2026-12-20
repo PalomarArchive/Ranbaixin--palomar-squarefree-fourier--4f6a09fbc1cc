@@ -6610,3 +6610,1262 @@ theorem smooth_tests_from_means {U : ℕ → ℝ} (hu : Tendsto U atTop atTop)
 end SmoothWeight
 
 end SquarefreeMean
+
+/-!
+# Distribution of the squarefree counting error
+
+This sequel proves Corollary 2 of the manuscript, including the endpoint identity
+in the extended reals and the equivalence with a pointwise fourth-root bound.
+It does not decide whether the three hypotheses hold or the support is compact.
+-/
+
+open scoped NNReal
+
+namespace SquarefreeMean
+section Distribution
+
+/-- Lebesgue measure on (0,T], normalized to mass one for T > 0. -/
+def window (T : ℝ) : ProbabilityMeasure ℝ :=
+  FiniteMeasure.normalize ⟨volume.restrict (Set.Ioc 0 T), inferInstance⟩
+
+/-- Pushforward of normalized Lebesgue measure on (0,T]. Only positive T enter limits. -/
+def empirical (T : ℝ) : ProbabilityMeasure ℝ :=
+  (window T).map (fun t ↦ (signal t).re)
+
+private lemma window_eq {T : ℝ} (hT : 0 < T) :
+    (window T : Measure ℝ) = (ENNReal.ofReal T)⁻¹ • volume.restrict (Set.Ioc 0 T) :=
+  let μ : FiniteMeasure ℝ := ⟨volume.restrict (Set.Ioc 0 T), inferInstance⟩
+  have hμ : (μ : Measure ℝ) Set.univ = ENNReal.ofReal T := by
+    simp [μ, Real.volume_Ioc]
+  have hn : μ ≠ 0 := fun h ↦ (ENNReal.ofReal_pos.mpr hT).ne' (hμ.symm.trans (by simp [h]))
+  (μ.toMeasure_normalize_eq_of_nonzero hn).trans (by
+    rw [ENNReal.smul_def, ENNReal.coe_inv (μ.mass_nonzero_iff.mpr hn),
+      FiniteMeasure.ennreal_mass, hμ]
+    rfl)
+
+private lemma measurable_real_signal : Measurable (fun t ↦ (signal t).re) :=
+  have hm : Monotone count := fun _ _ h ↦ Nat.cast_le.mpr <| Finset.card_le_card <|
+    Finset.filter_subset_filter Squarefree (Finset.Icc_subset_Icc_right (Nat.floor_mono h))
+  (Real.measurable_exp.comp (measurable_id.neg.div_const 4)).mul
+    ((hm.measurable.comp Real.measurable_exp).sub
+      (measurable_const.mul Real.measurable_exp))
+
+private lemma empirical_integral (f : ℝ → ℝ) (hf : Continuous f) (T : ℝ) :
+    (∫ x, f x ∂(empirical T)) = ∫ t, f (signal t).re ∂(window T) :=
+  integral_map measurable_real_signal.aemeasurable hf.aestronglyMeasurable
+
+private lemma window_l2 {f : ℝ → ℂ} (hf : LocalL2 f) {T : ℝ} (ht : 0 < T) :
+    MemLp f 2 (window T : Measure ℝ) := by
+  simpa only [window_eq ht] using (hf 0 T).smul_measure
+    (ENNReal.inv_ne_top.mpr (ENNReal.ofReal_pos.mpr ht).ne')
+
+private lemma window_square (f : ℝ → ℂ) {T : ℝ} (ht : 0 < T) :
+    (∫ t, ‖f t‖ ^ 2 ∂(window T)) = meanSquare f 0 T := by
+  simp [window_eq ht, integral_smul_measure, ENNReal.toReal_ofReal ht.le, meanSquare,
+    div_eq_inv_mul]
+
+private lemma empirical_square {T : ℝ} (ht : 0 < T) :
+    Integrable (fun x : ℝ ↦ x ^ 2) (empirical T : Measure ℝ) ∧
+      (∫ x : ℝ, x ^ 2 ∂(empirical T)) = meanSquare signal 0 T :=
+  have h : (fun t ↦ (signal t).re ^ 2) = (fun t ↦ ‖signal t‖ ^ 2) :=
+    funext fun t ↦ by
+      simp only [signal, Complex.ofReal_re, Complex.norm_real, Real.norm_eq_abs, sq_abs]
+  have hi : Integrable (fun t ↦ (signal t).re ^ 2) (window T : Measure ℝ) :=
+    h.symm ▸ (window_l2 signal_localL2 ht).norm.integrable_sq
+  have hq : Continuous (fun x : ℝ ↦ x ^ 2) := continuous_id.pow 2
+  ⟨(integrable_map_measure hq.aestronglyMeasurable
+    measurable_real_signal.aemeasurable).mpr hi,
+    (empirical_integral _ hq T).trans (h.symm ▸ window_square signal ht)⟩
+
+private lemma signal_energy (hc : Conditions) :
+    Tendsto (fun T ↦ meanSquare signal 0 T) atTop (𝓝 (∑' ρ, ‖coefficient ρ‖ ^ 2)) := by
+  simpa [show poly frequency coefficient ∅ = 0 from
+    funext fun _ ↦ Finset.sum_empty] using squarefree_residual hc ∅
+
+private lemma bounded_moment_compact (C : ℝ) :
+    IsCompact (closure {μ : ProbabilityMeasure ℝ |
+      Integrable (fun x : ℝ ↦ x ^ 2) (μ : Measure ℝ) ∧ (∫ x : ℝ, x ^ 2 ∂μ) ≤ C}) :=
+  isCompact_closure_of_isTightMeasureSet <|
+    isTightMeasureSet_iff_exists_isCompact_measure_compl_le.mpr fun ε he ↦
+      have ht : Tendsto (fun r : ℝ ↦ ENNReal.ofReal (C / r)) atTop (𝓝 0) := by
+        simpa only [ENNReal.ofReal_zero, id_eq] using ENNReal.tendsto_ofReal
+          ((tendsto_const_nhds (x := C)).div_atTop (tendsto_id (α := ℝ)))
+      let ⟨R, hr, hr'⟩ := ((eventually_gt_atTop (0 : ℝ)).and
+        (ht.eventually_le_const he)).exists
+      ⟨Metric.closedBall 0 (√R), isCompact_closedBall _ _, fun _ ⟨μ, hμ, e⟩ ↦ e ▸
+        have hs : (Metric.closedBall (0 : ℝ) (√R))ᶜ ⊆ {x | R ≤ x ^ 2} :=
+          fun x hx ↦
+            have hx' : √R < |x| := by simpa [Real.dist_eq] using hx
+            (Real.sq_sqrt hr.le).symm.le.trans ((pow_le_pow_left₀
+              (Real.sqrt_nonneg R) hx'.le 2).trans_eq (sq_abs x))
+        have hb := mul_meas_ge_le_integral_of_nonneg
+          (Eventually.of_forall fun x ↦ sq_nonneg (x : ℝ)) hμ.1 R
+        have hm := (le_div_iff₀' hr).mpr (hb.trans hμ.2)
+        (measure_mono hs).trans ((ofReal_measureReal (μ := (μ : Measure ℝ)) (s := {x | R ≤ x ^ 2})).symm.le.trans
+          ((ENNReal.ofReal_le_ofReal hm).trans hr'))⟩
+
+private lemma cluster_law (hc : Conditions) :
+    ∃ ν : ProbabilityMeasure ℝ, ∃ U : ℕ → ℝ,
+      Tendsto U atTop atTop ∧ Tendsto (empirical ∘ U) atTop (𝓝 ν) :=
+  let S := ∑' ρ, ‖coefficient ρ‖ ^ 2
+  have ht : Tendsto (fun n : ℕ ↦ (n : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop
+  have hv := (ht.eventually (eventually_gt_atTop 0)).and
+    (((signal_energy hc).comp ht).eventually_le_const (show S < S + 1 by linarith))
+  let ⟨ν, _, φ, hφ, hν⟩ := (bounded_moment_compact (S + 1)).tendsto_subseq'
+    (x := fun n : ℕ ↦ empirical n) (hv.frequently.mono fun _ h ↦
+      subset_closure ⟨(empirical_square h.1).1,
+        (empirical_square h.1).2.le.trans h.2⟩)
+  ⟨ν, fun n ↦ φ n, ht.comp hφ.tendsto_atTop, hν⟩
+
+private lemma small_residual (hc : Conditions) {ε : ℝ} (he : 0 < ε) :
+    ∃ B : Finset ZeroZeta, ∀ᶠ T in atTop,
+      (∫ t, ‖signal t - poly frequency coefficient B t‖ ^ 2 ∂(window T)) < ε :=
+  let S := ∑' ρ, ‖coefficient ρ‖ ^ 2
+  have hs : Tendsto (fun B : Finset ZeroZeta ↦ ∑ ρ ∈ B, ‖coefficient ρ‖ ^ 2)
+      atTop (𝓝 S) := hc.2.2.hasSum
+  let ⟨B, hb⟩ := (hs.eventually_const_lt (sub_lt_self S he)).exists
+  have hr := (squarefree_residual hc B).eventually_lt_const (sub_lt_comm.mp hb)
+  ⟨B, ((eventually_gt_atTop 0).and hr).mono fun _ h ↦
+    (window_square (signal - poly frequency coefficient B) h.1).trans_lt h.2⟩
+
+private lemma poly_bound (B : Finset ZeroZeta) (t : ℝ) :
+    ‖poly frequency coefficient B t‖ ≤ ∑ ρ ∈ B, ‖coefficient ρ‖ :=
+  (norm_sum_le _ _).trans_eq (Finset.sum_congr rfl fun ρ _ ↦ by
+    simp [wave, Complex.norm_exp])
+
+private def clipped (n : ℕ) : BoundedContinuousFunction ℝ ℝ :=
+  BoundedContinuousFunction.ofNormedAddCommGroup
+    (fun x : ℝ ↦ min (x ^ 2) (n : ℝ)) ((continuous_id.pow 2).min continuous_const) n
+    (fun x ↦ (Real.norm_of_nonneg (le_min (sq_nonneg x) (Nat.cast_nonneg n))).le.trans
+      (min_le_right _ _))
+
+private lemma clipped_nn (n : ℕ) (x : ℝ) : 0 ≤ clipped n x :=
+  le_min (sq_nonneg x) (Nat.cast_nonneg n)
+
+private lemma clipped_limit (n : ℕ) (ν : ProbabilityMeasure ℝ)
+    (hw : Tendsto empirical atTop (𝓝 ν)) :
+    Tendsto (fun T ↦ ∫ t, clipped n (signal t).re ∂(window T)) atTop
+      (𝓝 (∫ x, clipped n x ∂ν)) :=
+  (ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hw (clipped n)).congr'
+    (Eventually.of_forall fun T ↦ empirical_integral _ (clipped n).continuous T)
+
+private lemma signal_sq (t : ℝ) : ‖signal t‖ ^ 2 = (signal t).re ^ 2 := by
+  simp only [signal, Complex.ofReal_re, Complex.norm_real, Real.norm_eq_abs, sq_abs]
+
+private lemma clipped_gap (B : Finset ZeroZeta) (n : ℕ)
+    (hn : (2 * ∑ ρ ∈ B, ‖coefficient ρ‖) ^ 2 ≤ (n : ℝ)) (t : ℝ) :
+    ‖signal t‖ ^ 2 - clipped n (signal t).re ≤
+      4 * ‖signal t - poly frequency coefficient B t‖ ^ 2 :=
+  let p := poly frequency coefficient B t
+  have hb : ‖signal t‖ ^ 2 ≤ (n : ℝ) ∨ ‖signal t‖ ≤ 2 * ‖signal t - p‖ :=
+    (le_total ‖signal t‖ (2 * ‖p‖)).imp
+      (fun h ↦ ((sq_le_sq₀ (norm_nonneg _) (by positivity)).mpr
+        (h.trans (mul_le_mul_of_nonneg_left (poly_bound B t) zero_le_two))).trans hn)
+      (fun h ↦ by linarith [norm_sub_norm_le (signal t) p])
+  hb.elim (fun h ↦
+      have eq : clipped n (signal t).re = ‖signal t‖ ^ 2 :=
+        (min_eq_left ((signal_sq t).symm.le.trans h)).trans (signal_sq t).symm
+      (sub_nonpos.mpr eq.ge).trans (by positivity))
+    (fun h ↦ by
+      nlinarith [clipped_nn n (signal t).re, (sq_le_sq₀ (norm_nonneg _)
+        (show 0 ≤ 2 * ‖signal t - p‖ by positivity)).mpr h])
+
+private lemma poly_continuous (B : Finset ZeroZeta) :
+    Continuous (poly frequency coefficient B) :=
+  continuous_finsetSum _ fun _ _ ↦ continuous_const.mul (by unfold wave; fun_prop)
+
+private lemma poly_window_L2 (B : Finset ZeroZeta) (T : ℝ) :
+    MemLp (poly frequency coefficient B) 2 (window T : Measure ℝ) :=
+  MemLp.of_bound (poly_continuous B).aestronglyMeasurable _
+    (Eventually.of_forall (poly_bound B))
+
+private lemma clipped_upper (hc : Conditions) (ν : ProbabilityMeasure ℝ)
+    (hw : Tendsto empirical atTop (𝓝 ν)) (n : ℕ) :
+    (∫ x, clipped n x ∂ν) ≤ ∑' ρ, ‖coefficient ρ‖ ^ 2 :=
+  le_of_tendsto_of_tendsto
+    (ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hw (clipped n))
+    (signal_energy hc) ((eventually_gt_atTop 0).mono fun _ ht ↦
+      (integral_mono ((clipped n).integrable _) (empirical_square ht).1
+        (fun _ ↦ min_le_left _ _)).trans_eq (empirical_square ht).2)
+
+private lemma gap_integral (B : Finset ZeroZeta) (n : ℕ)
+    (hn : (2 * ∑ ρ ∈ B, ‖coefficient ρ‖) ^ 2 ≤ (n : ℝ)) {T : ℝ} (ht : 0 < T) :
+    meanSquare signal 0 T - (∫ t, clipped n (signal t).re ∂(window T)) ≤
+      4 * (∫ t, ‖signal t - poly frequency coefficient B t‖ ^ 2 ∂(window T)) :=
+  have hq := window_l2 signal_localL2 ht
+  have hi : Integrable (fun t ↦ clipped n (signal t).re) (window T : Measure ℝ) :=
+    ((clipped n).integrable (empirical T : Measure ℝ)).comp_measurable measurable_real_signal
+  calc
+    _ = ∫ t, (‖signal t‖ ^ 2 - clipped n (signal t).re) ∂(window T) := by
+      rw [integral_sub hq.norm.integrable_sq hi, window_square _ ht]
+    _ ≤ ∫ t, 4 * ‖signal t - poly frequency coefficient B t‖ ^ 2 ∂(window T) :=
+      integral_mono (hq.norm.integrable_sq.sub hi)
+        ((hq.sub (poly_window_L2 B T)).norm.integrable_sq.const_mul 4)
+        (clipped_gap B n hn)
+    _ = _ := integral_const_mul _ _
+
+private lemma clipped_moments (hc : Conditions) (ν : ProbabilityMeasure ℝ)
+    (hw : Tendsto empirical atTop (𝓝 ν)) :
+    Tendsto (fun n ↦ ∫ x, clipped n x ∂ν) atTop (𝓝 (∑' ρ, ‖coefficient ρ‖ ^ 2)) :=
+  let S := ∑' ρ, ‖coefficient ρ‖ ^ 2
+  tendsto_order.mpr ⟨fun a ha ↦
+    let ⟨B, hb⟩ := small_residual hc (show 0 < (S - a) / 8 from
+      div_pos (sub_pos.mpr ha) (by norm_num))
+    let ⟨N, hn⟩ := exists_nat_gt ((2 * ∑ ρ ∈ B, ‖coefficient ρ‖) ^ 2)
+    (eventually_ge_atTop N).mono fun n h ↦
+      have bnd : S - (∫ x, clipped n x ∂ν) ≤ 4 * ((S - a) / 8) :=
+        le_of_tendsto_of_tendsto ((signal_energy hc).sub (clipped_limit n ν hw))
+          tendsto_const_nhds (((eventually_gt_atTop 0).and hb).mono fun _ hh ↦
+            (gap_integral B n (hn.le.trans (Nat.cast_le.mpr h)) hh.1).trans
+              (mul_le_mul_of_nonneg_left hh.2.le (by norm_num)))
+      show a < ∫ x, clipped n x ∂ν from by linarith [show a < S from ha],
+    fun _ ha ↦ Eventually.of_forall fun n ↦ (clipped_upper hc ν hw n).trans_lt ha⟩
+
+/- Real polynomials in real parts of trigonometric sums are still finite
+sums of exponentials. No rational independence of frequencies is required. -/
+private inductive Trig : (ℝ → ℂ) → Prop where
+  | atom (a : ℂ) (w : ℝ) : Trig (fun t ↦ a * wave w t)
+  | add {f g : ℝ → ℂ} : Trig f → Trig g → Trig (fun t ↦ f t + g t)
+
+private lemma trig_const (a : ℂ) : Trig (fun _ ↦ a) := by
+  simpa [wave] using Trig.atom a 0
+
+private lemma trig_mul {f g : ℝ → ℂ} (hf : Trig f) (hg : Trig g) :
+    Trig (fun t ↦ f t * g t) := by
+  induction hf with
+  | atom a w =>
+    induction hg with
+    | atom b v => simpa only [wave, Complex.ofReal_add, add_mul, Complex.exp_add,
+          mul_mul_mul_comm a b]
+        using Trig.atom (a * b) (w + v)
+    | add _ _ i j => simpa only [mul_add] using Trig.add i j
+  | add _ _ i j => simpa only [add_mul] using Trig.add i j
+
+private lemma trig_conj {f : ℝ → ℂ} (hf : Trig f) : Trig (fun t ↦ conj (f t)) := by
+  induction hf with
+  | atom a w => simpa only [map_mul, wave, ← Complex.exp_conj, Complex.conj_ofReal,
+      Complex.conj_I, Complex.ofReal_neg, neg_mul, mul_neg] using Trig.atom (conj a) (-w)
+  | add _ _ i j => simpa only [map_add] using Trig.add i j
+
+private lemma trig_real {f : ℝ → ℂ} (hf : Trig f) : Trig (fun t ↦ ↑(f t).re) := by
+  simpa only [Complex.re_eq_add_conj, div_eq_mul_inv] using
+    trig_mul (Trig.add hf (trig_conj hf)) (trig_const (2 : ℂ)⁻¹)
+
+private lemma trig_pow {f : ℝ → ℂ} (hf : Trig f) (n : ℕ) :
+    Trig (fun t ↦ f t ^ n) :=
+  Nat.rec (motive := fun m ↦ Trig (fun t ↦ f t ^ m))
+    (by simpa using trig_const 1)
+    (fun _ ih ↦ by simpa only [pow_succ] using trig_mul ih hf) n
+
+private lemma trig_eval {f : ℝ → ℂ} (hf : Trig f) (p : Polynomial ℝ) :
+    Trig (fun t ↦ ↑(p.eval (f t).re)) :=
+  Polynomial.induction_on' (motive := fun q ↦ Trig (fun t ↦ ↑(q.eval (f t).re))) p
+    (fun _ _ i j ↦ by
+      simpa only [Polynomial.eval_add, Complex.ofReal_add] using Trig.add i j)
+    (fun n a ↦ by
+      simpa only [Polynomial.eval_monomial, Complex.ofReal_mul, Complex.ofReal_pow]
+        using trig_mul (trig_const a) (trig_pow (trig_real hf) n))
+
+private lemma trig_poly (B : Finset ZeroZeta) : Trig (poly frequency coefficient B) := by
+  rw [show poly frequency coefficient B =
+    ∑ ρ ∈ B, (fun t ↦ coefficient ρ * wave (frequency ρ) t) from
+      funext fun _ ↦ by simp [poly, Finset.sum_apply]]
+  exact Finset.sum_induction (s := B) (fun ρ t ↦ coefficient ρ * wave (frequency ρ) t)
+      Trig (fun _ _ ↦ Trig.add) (trig_const 0) (fun _ _ ↦ Trig.atom _ _)
+
+private lemma trig_integrable {f : ℝ → ℂ} (hf : Trig f) (T : ℝ) :
+    Integrable f (window T : Measure ℝ) := by
+  induction hf with
+  | atom a w =>
+    exact Integrable.of_bound (by unfold wave; fun_prop) ‖a‖
+      (Eventually.of_forall fun _ ↦ by simp [wave, Complex.norm_exp])
+  | add _ _ i j => exact i.add j
+
+private lemma wave_average (w : ℝ) :
+    ∃ z : ℂ, Tendsto (fun T ↦ ∫ t, wave w t ∂(window T)) atTop (𝓝 z) :=
+  if h : w = 0 then
+    ⟨1, tendsto_const_nhds.congr' (Eventually.of_forall fun _ ↦ by simp [h, wave])⟩
+  else
+    have ht : Tendsto (fun T : ℝ ↦ T - 0) atTop atTop :=
+      tendsto_id.congr' (Eventually.of_forall fun T ↦ (sub_zero T).symm)
+    ⟨0, (asymptotic_orthogonality (a := fun _ ↦ 0) (b := fun T ↦ T) ht h).congr'
+      ((eventually_gt_atTop 0).mono fun T hT ↦ by
+        simp [corr, window_eq hT, integral_smul_measure, ENNReal.toReal_ofReal hT.le,
+          Complex.real_smul, wave, div_eq_inv_mul])⟩
+
+private lemma trig_average {f : ℝ → ℂ} (hf : Trig f) :
+    ∃ z : ℂ, Tendsto (fun T ↦ ∫ t, f t ∂(window T)) atTop (𝓝 z) := by
+  induction hf with
+  | atom a w =>
+    exact let ⟨z, hz⟩ := wave_average w
+          ⟨a * z, (hz.const_mul a).congr' (Eventually.of_forall fun _ ↦
+            (integral_const_mul _ _).symm)⟩
+  | add h k i j =>
+    exact let ⟨z, hz⟩ := i
+          let ⟨v, hv⟩ := j
+          ⟨z + v, (hz.add hv).congr' (Eventually.of_forall fun _ ↦
+            (integral_add (trig_integrable h _) (trig_integrable k _)).symm)⟩
+
+private lemma polynomial_average (B : Finset ZeroZeta) (p : Polynomial ℝ) :
+    ∃ z : ℝ, Tendsto
+      (fun T ↦ ∫ t, p.eval (poly frequency coefficient B t).re ∂(window T)) atTop (𝓝 z) :=
+  let ⟨z, hz⟩ := trig_average (trig_eval (trig_poly B) p)
+  ⟨z.re, (Complex.continuous_re.continuousAt.tendsto.comp hz).congr'
+    (Eventually.of_forall fun _ ↦ by simp only [Function.comp_apply, integral_complex_ofReal,
+      Complex.ofReal_re])⟩
+
+private lemma first_le_second {T : ℝ} {g : ℝ → ℂ} (hg : MemLp g 2 (window T : Measure ℝ)) :
+    (∫ t, ‖g t‖ ∂(window T)) ≤ √(∫ t, ‖g t‖ ^ 2 ∂(window T)) :=
+  have h₂ : ENNReal.ofReal 2 = 2 := by norm_num
+  have h := integral_mul_norm_le_Lp_mul_Lq Real.HolderConjugate.two_two
+    (h₂.symm ▸ hg) (memLp_const (1 : ℂ))
+  by simpa [Real.rpow_two, Real.sqrt_eq_rpow] using h
+
+private lemma test_gap (B : Finset ZeroZeta) (p : Polynomial ℝ) (f : ℝ → ℝ) {L : ℝ≥0}
+    (hb : ∃ C, ∀ x y, dist (f x) (f y) ≤ C) (hl : LipschitzWith L f)
+    {δ : ℝ} (hd : 0 < δ)
+    (hp : ∀ t, |p.eval (poly frequency coefficient B t).re -
+      f (poly frequency coefficient B t).re| < δ)
+    {T : ℝ} (hT : 0 < T)
+    (he : (∫ t, ‖signal t - poly frequency coefficient B t‖ ^ 2 ∂(window T)) < δ ^ 2) :
+    dist (∫ x, f x ∂(empirical T))
+      (∫ t, p.eval (poly frequency coefficient B t).re ∂(window T)) ≤ (↑L + 1) * δ :=
+  let P := poly frequency coefficient B
+  let F : BoundedContinuousFunction ℝ ℝ := ⟨⟨f, hl.continuous⟩, hb⟩
+  let d (t : ℝ) := f (signal t).re - p.eval (P t).re
+  have hd' : ∀ t, ‖d t‖ ≤ ↑L * ‖signal t - P t‖ + δ :=
+    fun t ↦
+      have h₁ := (hl.dist_le_mul (signal t).re (P t).re).trans
+        (mul_le_mul_of_nonneg_left (show dist (signal t).re (P t).re ≤ ‖signal t - P t‖ from
+          (Real.dist_eq _ _).trans_le (Complex.abs_re_le_norm (signal t - P t))) L.coe_nonneg)
+      have h₂ : dist (f (P t).re) (p.eval (P t).re) ≤ δ :=
+        (dist_comm _ _).trans_le ((Real.dist_eq _ _).trans_le (hp t).le)
+      (dist_eq_norm _ _).symm.le.trans
+        ((dist_triangle _ _ _).trans (add_le_add h₁ h₂))
+  have hi : Integrable (fun t ↦ f (signal t).re) (window T : Measure ℝ) :=
+    (F.integrable (empirical T : Measure ℝ)).comp_measurable measurable_real_signal
+  have hj : Integrable (fun t ↦ p.eval (P t).re) (window T : Measure ℝ) :=
+    (trig_integrable (trig_eval (trig_poly B) p) T).re
+  have hr := (window_l2 signal_localL2 hT).sub (poly_window_L2 B T)
+  have hr' : Integrable (fun t ↦ (L : ℝ) * ‖signal t - P t‖) (window T : Measure ℝ) :=
+    (hr.integrable (by norm_num)).norm.const_mul (L : ℝ)
+  have hs : (∫ t, ‖signal t - P t‖ ∂(window T)) ≤ δ :=
+    (first_le_second hr).trans ((Real.sqrt_le_sqrt he.le).trans_eq (Real.sqrt_sq hd.le))
+  calc
+    _ = ‖∫ t, d t ∂(window T)‖ := by
+      rw [empirical_integral _ hl.continuous, dist_eq_norm, ← integral_sub hi hj]
+    _ ≤ ∫ t, ‖d t‖ ∂(window T) := norm_integral_le_integral_norm _
+    _ ≤ ∫ t, ((L : ℝ) * ‖signal t - P t‖ + δ) ∂(window T) :=
+      integral_mono (hi.sub hj).norm (hr'.add (integrable_const δ)) hd'
+    _ = (L : ℝ) * (∫ t, ‖signal t - P t‖ ∂(window T)) + δ := by
+      simp [integral_add hr' (integrable_const δ), integral_const_mul]
+    _ ≤ _ := by simpa only [add_mul, one_mul] using
+      add_le_add_left (mul_le_mul_of_nonneg_left hs L.coe_nonneg) δ
+
+private lemma test_cauchy (hc : Conditions) (f : ℝ → ℝ)
+    (hb : ∃ C, ∀ x y, dist (f x) (f y) ≤ C) (hl : ∃ L, LipschitzWith L f) :
+    CauchySeq (fun T : ℝ ↦ ∫ x, f x ∂(empirical T)) :=
+  let ⟨L, hL⟩ := hl
+  Metric.cauchySeq_iff.mpr fun ε he ↦
+    let δ := ε / 4 / ((L : ℝ) + 1)
+    have hd : 0 < δ := by positivity
+    have hd' : ((L : ℝ) + 1) * δ = ε / 4 :=
+      mul_div_cancel₀ _ (by positivity)
+    let ⟨B, hB⟩ := small_residual hc (pow_pos hd 2)
+    let R := ∑ ρ ∈ B, ‖coefficient ρ‖
+    let ⟨p, hp⟩ := exists_polynomial_near_of_continuousOn (-R) R f
+      hL.continuous.continuousOn δ hd
+    have hh := fun t ↦ hp _ (abs_le.mp
+      ((Complex.abs_re_le_norm _).trans (poly_bound B t)))
+    let ⟨z, hz⟩ := polynomial_average B p
+    have hu : ∀ᶠ T in atTop, dist (∫ x, f x ∂(empirical T)) z < ε / 2 :=
+      (((eventually_gt_atTop 0).and hB).and
+        (Metric.tendsto_nhds.mp hz (ε / 4) (by positivity))).mono fun T h ↦
+        have a := (test_gap B p f hb hL hd hh h.1.1 h.1.2).trans_eq hd'
+        (dist_triangle _ _ _).trans_lt
+          ((add_lt_add_of_le_of_lt a h.2).trans_eq (by ring))
+    let ⟨N, hN⟩ := eventually_atTop.1 hu
+    ⟨N, fun m hm n hn ↦
+      (dist_triangle _ z _).trans_lt ((add_lt_add (hN m hm)
+        ((dist_comm _ _).trans_lt (hN n hn))).trans_eq (by ring))⟩
+
+private lemma same_moment (hc : Conditions) (ν : ProbabilityMeasure ℝ)
+    (hw : Tendsto empirical atTop (𝓝 ν)) :
+    Integrable (fun x : ℝ ↦ x ^ 2) (ν : Measure ℝ) ∧
+      (∫ x : ℝ, x ^ 2 ∂ν) = ∑' ρ, ‖coefficient ρ‖ ^ 2 :=
+  let S := ∑' ρ, ‖coefficient ρ‖ ^ 2
+  have hm : Tendsto (fun n ↦ ∫⁻ x, ENNReal.ofReal (clipped n x) ∂ν) atTop
+      (𝓝 (∫⁻ x : ℝ, ENNReal.ofReal (x ^ 2) ∂ν)) :=
+    lintegral_tendsto_of_tendsto_of_monotone
+      (fun n ↦ (clipped n).continuous.measurable.ennreal_ofReal.aemeasurable)
+      (Eventually.of_forall fun _ _ _ h ↦
+        ENNReal.ofReal_le_ofReal (min_le_min_left _ (Nat.cast_le.mpr h)))
+      (Eventually.of_forall fun x ↦ ENNReal.tendsto_ofReal <|
+        tendsto_const_nhds.congr' ((tendsto_natCast_atTop_atTop.eventually
+          (eventually_ge_atTop (x ^ 2))).mono fun _ h ↦ (min_eq_left h).symm))
+  have hlim : (∫⁻ x : ℝ, ENNReal.ofReal (x ^ 2) ∂ν) = ENNReal.ofReal S :=
+    tendsto_nhds_unique hm ((ENNReal.tendsto_ofReal (clipped_moments hc ν hw)).congr'
+      (Eventually.of_forall fun n ↦ ofReal_integral_eq_lintegral_ofReal
+        ((clipped n).integrable _) (Eventually.of_forall (clipped_nn n))))
+  have hnn : 0 ≤ᵐ[(ν : Measure ℝ)] (fun x : ℝ ↦ x ^ 2) :=
+    Eventually.of_forall fun _ ↦ sq_nonneg _
+  have hmeas : AEStronglyMeasurable (fun x : ℝ ↦ x ^ 2) (ν : Measure ℝ) :=
+    (continuous_id.pow 2).aestronglyMeasurable
+  ⟨⟨hmeas, (hasFiniteIntegral_iff_ofReal hnn).mpr (hlim.trans_lt ENNReal.ofReal_lt_top)⟩,
+    (integral_eq_lintegral_of_nonneg_ae hnn hmeas).trans
+      ((congrArg ENNReal.toReal hlim).trans
+        (ENNReal.toReal_ofReal (tsum_nonneg fun _ ↦ sq_nonneg _)))⟩
+
+/-- Section 5, first assertion. The full real-parameter laws converge weakly and
+the limit retains the entire second moment. -/
+theorem squarefree_distribution (hc : Conditions) :
+    ∃ ν : ProbabilityMeasure ℝ, Tendsto empirical atTop (𝓝 ν) ∧
+      Integrable (fun x : ℝ ↦ x ^ 2) (ν : Measure ℝ) ∧
+      (∫ x : ℝ, x ^ 2 ∂ν) = ∑' ρ, ‖coefficient ρ‖ ^ 2 :=
+  let ⟨ν, _, hu, hv⟩ := cluster_law hc
+  have hw : Tendsto empirical atTop (𝓝 ν) :=
+    tendsto_iff_forall_lipschitz_integral_tendsto.mpr fun f hb hl ↦
+      tendsto_nhds_of_cauchySeq_of_subseq (test_cauchy hc f hb hl) hu
+        (tendsto_iff_forall_lipschitz_integral_tendsto.mp hv f hb hl)
+  ⟨ν, hw, same_moment hc ν hw⟩
+
+
+section Pointwise
+
+open Set Metric Bornology Asymptotics
+open scoped FourierTransform
+
+/- We use the same two lines as in the mean-square proof. With 1/256 in the
+subpower estimate we obtain 111/128 in place of 3/4. In particular the left
+integral may be bounded by exp(9 T / 64 - t / 8) for a kernel of width exp(-T). -/
+namespace Fine
+
+private lemma log_right (rh : RiemannHypothesis) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ s : ℂ, s.re ∈ Icc (9 / 16) (7 / 8) →
+      |Real.log ‖riemannZeta s‖| ≤ C + 1 / 256 * logHeight s.im := by
+  obtain ⟨K,hK,h⟩ := subpower rh (by norm_num : (0 : ℝ) < 1 / 16)
+    (by norm_num : (0 : ℝ) < 1 / 256)
+  have hp := zero_lt_one.trans_le hK
+  refine ⟨Real.log (9 * K),Real.log_nonneg (by linarith),fun s hs ↦ ?_⟩
+  obtain ⟨hu,hv⟩ := h s ⟨by linarith [hs.1],by linarith [hs.2]⟩
+  obtain ⟨h₁,h₂⟩ := zeta_ratio_bounds hs
+  have hn := nonzero_strip rh (show s.re ∈ Ioo (0 : ℝ) 1 from
+    ⟨by linarith [hs.1],by linarith [hs.2]⟩) (by linarith [hs.1])
+  have ha : ‖riemannZeta s‖ ≤ 9 * K * (1 + |s.im|) ^ (1 / 256 : ℝ) := by
+    rw [mul_assoc]
+    exact h₁.trans (mul_le_mul_of_nonneg_left hu (by norm_num))
+  have hb : 1 ≤ 9 * K * (1 + |s.im|) ^ (1 / 256 : ℝ) * ‖riemannZeta s‖ := by
+    refine hv.trans ?_
+    exact (mul_le_mul_of_nonneg_left h₂ (by positivity)).trans_eq (by ring)
+  have hi := Real.log_le_log (norm_pos_iff.mpr hn) ha
+  have hj := Real.log_le_log zero_lt_one hb
+  rw [Real.log_one,Real.log_mul (by positivity) (norm_ne_zero_iff.mpr hn)] at hj
+  rw [Real.log_mul (by positivity) (by positivity),Real.log_rpow (by positivity)] at hi hj
+  rw [logHeight,abs_le]
+  exact ⟨by linarith,hi⟩
+
+private lemma log_sides (rh : RiemannHypothesis) :
+    ∃ C : ℝ, 0 ≤ C ∧
+      (∀ s : ℂ, s.re ∈ Icc (1 / 8) (7 / 16) →
+        |Real.log ‖riemannZeta s‖ - (1 / 2 - s.re) * logHeight s.im| ≤
+          C + 1 / 256 * logHeight s.im) ∧
+      (∀ s : ℂ, s.re ∈ Icc (9 / 16) (7 / 8) →
+        |Real.log ‖riemannZeta s‖| ≤ C + 1 / 256 * logHeight s.im) := by
+  obtain ⟨C,hC,h⟩ := log_right rh
+  obtain ⟨D,hD,g⟩ := gammaR_bounds
+  refine ⟨C + D,by positivity,fun s hs ↦ ?_,fun s hs ↦ (h s hs).trans (by linarith)⟩
+  have hi := h (1 - s) (by rw [Complex.sub_re,Complex.one_re]; constructor <;>
+    linarith [hs.1,hs.2])
+  have hu := abs_le.mp (g s hs)
+  rw [Complex.sub_im,Complex.one_im,zero_sub,show logHeight (-s.im) = logHeight s.im by
+    simp [logHeight]] at hi
+  rw [functional_log rh hs,abs_le]
+  constructor <;> linarith [(abs_le.mp hi).1,(abs_le.mp hi).2,hu.1,hu.2]
+
+private lemma log_quotient (rh : RiemannHypothesis) :
+    ∃ C : ℝ, ∀ s : ℂ, s.re = 1 / 8 ∨ s.re ∈ Icc (3 / 8) (7 / 16) →
+      Real.log ‖riemannZeta s‖ - Real.log ‖riemannZeta (2 * s)‖ ≤
+        C + 17 / 128 * logHeight s.im := by
+  obtain ⟨C,_,hl,hr⟩ := log_sides rh
+  refine ⟨2 * C + Real.log 2, fun s hs ↦ ?_⟩
+  have hw : s.re ∈ Icc (1 / 8) (7 / 16) := by
+    rcases hs with h | h
+    · rw [h]; constructor <;> norm_num
+    · exact ⟨by linarith [h.1], h.2⟩
+  have hu := (abs_le.mp (hl s hw)).2
+  have hp := logHeight_nonneg s.im
+  have hq := Real.log_nonneg (by norm_num : (1 : ℝ) ≤ 2)
+  obtain ⟨he,hf⟩ := log_double s.im
+  have h₁ : (2 * s).im = 2 * s.im := by simp
+  have h₂ : (2 * s).re = 2 * s.re := by simp
+  rcases hs with hs | hs
+  · have hv := (abs_le.mp (hl (2 * s) (by rw [h₂,hs]; constructor <;> norm_num))).1
+    rw [h₁,h₂,hs] at hv
+    rw [hs] at hu
+    linarith
+  · have hv := (abs_le.mp (hr (2 * s) (by rw [h₂]; constructor <;> linarith [hs.1,hs.2]))).1
+    rw [h₁] at hv
+    linarith [mul_le_mul_of_nonneg_right hs.1 hp]
+
+private lemma side_quotient (rh : RiemannHypothesis) {C : ℝ}
+    {s : ℂ} (hs : s.re = 1 / 8 ∨ s.re ∈ Icc (3 / 8) (7 / 16))
+    (h : Real.log ‖riemannZeta s‖ - Real.log ‖riemannZeta (2 * s)‖ ≤
+      C + 17 / 128 * logHeight s.im) :
+    ‖analyticSquare s‖ ≤
+      (9 * Real.exp C + 9 * ‖(riemannZeta 2)⁻¹‖) * (1 + |s.im|) ^ (-(111 / 128 : ℝ)) := by
+  have hu : 1 / 8 ≤ s.re ∧ s.re ≤ 7 / 16 := by
+    rcases hs with h | h
+    · rw [h]; constructor <;> norm_num
+    · exact ⟨by linarith [h.1],h.2⟩
+  have h₂ : (2 * s).re = 2 * s.re := by simp
+  have h₀ : s ≠ 0 := fun e ↦ by norm_num [e] at hu
+  have h₁ : s ≠ 1 := fun e ↦ by norm_num [e] at hu
+  have ht : 2 * s ≠ 1 := fun e ↦ by
+    rw [e,Complex.one_re] at h₂
+    linarith [hu.2]
+  have ha := nonzero_strip rh (show s.re ∈ Ioo (0 : ℝ) 1 from
+    ⟨by linarith [hu.1],by linarith [hu.2]⟩) (by linarith [hu.2])
+  have hb := nonzero_strip rh (show (2 * s).re ∈ Ioo (0 : ℝ) 1 from
+    ⟨by linarith [hu.1],by linarith [hu.2]⟩) (by
+      rcases hs with h | h
+      · linarith
+      · linarith [h.1])
+  let H := 1 + |s.im|
+  have hp : 0 < H := by unfold H; positivity
+  have hq : 1 ≤ H := le_add_of_nonneg_right (abs_nonneg _)
+  have he : ‖riemannZeta s‖ / ‖riemannZeta (2 * s)‖ ≤ Real.exp C * H ^ (17 / 128 : ℝ) := by
+    rw [Real.rpow_def_of_pos hp,mul_comm (Real.log _),← Real.exp_add,← Real.log_le_iff_le_exp
+      (div_pos (norm_pos_iff.mpr ha) (norm_pos_iff.mpr hb)),
+      Real.log_div (norm_ne_zero_iff.mpr ha) (norm_ne_zero_iff.mpr hb)]
+    exact h
+  have hi : H ≤ 9 * ‖s‖ := by
+    unfold H
+    linarith [hu.1,Complex.abs_im_le_norm s,Complex.re_le_norm s]
+  have hj : H ≤ 9 * ‖s - 1‖ := by
+    unfold H
+    have hx := Complex.re_le_norm (1 - s)
+    have hy := Complex.abs_im_le_norm (s - 1)
+    rw [Complex.sub_re,Complex.one_re,norm_sub_rev] at hx
+    rw [Complex.sub_im,Complex.one_im,sub_zero] at hy
+    linarith [hu.2]
+  have hk : H ^ (17 / 128 : ℝ) / H = H ^ (-(111 / 128 : ℝ)) := by
+    rw [← Real.rpow_sub_one hp.ne' (17 / 128)]
+    norm_num
+  rw [analyticSquare_eq h₀ h₁ ht hb,corrected,add_mul]
+  refine (norm_sub_le _ _).trans (add_le_add ?_ ?_)
+  · rw [transform,norm_div,norm_mul,mul_comm ‖s‖,← div_div]
+    calc
+      _ ≤ (Real.exp C * H ^ (17 / 128 : ℝ)) / (H / 9) :=
+        div_le_div₀ (by positivity) he (by positivity) ((div_le_iff₀' (by norm_num)).mpr hi)
+      _ = 9 * Real.exp C * H ^ (-(111 / 128 : ℝ)) := by rw [← hk]; field_simp
+  · rw [norm_div]
+    calc
+      _ ≤ (‖(riemannZeta 2)⁻¹‖ * H ^ (17 / 128 : ℝ)) / (H / 9) :=
+        div_le_div₀ (by positivity) (le_mul_of_one_le_right (norm_nonneg _)
+          (Real.one_le_rpow hq (by norm_num))) (by positivity) ((div_le_iff₀' (by norm_num)).mpr hj)
+      _ = 9 * ‖(riemannZeta 2)⁻¹‖ * H ^ (-(111 / 128 : ℝ)) := by rw [← hk]; field_simp
+
+private lemma strengthened (rh : RiemannHypothesis) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ z : ℂ, z.re = leftLine →
+      ‖zetaValue z‖ ≤ C * (1 + |z.im|) ^ (-(111 / 128 : ℝ)) := by
+  obtain ⟨C,h⟩ := log_quotient rh
+  refine ⟨9 * Real.exp C + 9 * ‖(riemannZeta 2)⁻¹‖,by positivity,fun z hz ↦ ?_⟩
+  have hs := side_coordinates (Or.inl hz)
+  refine (side_quotient rh hs (h _ hs)).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
+  apply Real.rpow_le_rpow_of_nonpos (by positivity) _ (by norm_num)
+  rw [spectral_im,abs_mul,abs_of_pos (by positivity : 0 < 2 * Real.pi)]
+  exact add_le_add (le_refl _) (le_mul_of_one_le_left (abs_nonneg _) (by linarith [Real.pi_gt_three]))
+
+end Fine
+
+private lemma support_upper (ν : ProbabilityMeasure ℝ) (hw : Tendsto empirical atTop (𝓝 ν))
+    (τ A : ℝ) (ha : ∀ᶠ t in atTop, τ * (signal t).re ≤ A) :
+    ∀ x ∈ (ν : Measure ℝ).support, τ * x ≤ A :=
+  let ⟨M, hM⟩ := eventually_atTop.1 ha
+  let G := {x : ℝ | A < τ * x}
+  have ho : IsOpen G := isOpen_lt continuous_const (continuous_const.mul continuous_id)
+  have bound (T : ℝ) (ht : 0 < T) :
+      (empirical T : Measure ℝ) G ≤ ENNReal.ofReal (M / T) :=
+    have hs : (fun t ↦ (signal t).re) ⁻¹' G ∩ Ioc 0 T ⊆ Ioc 0 M :=
+      fun t h ↦ ⟨h.2.1, le_of_not_gt fun he ↦ (hM t he.le).not_gt h.1⟩
+    by
+      simpa only [empirical, ProbabilityMeasure.toMeasure_map, Measure.map_apply
+          measurable_real_signal ho.measurableSet, window_eq ht, Measure.smul_apply,
+          Measure.restrict_apply (measurable_real_signal ho.measurableSet),
+          smul_eq_mul, Real.volume_Ioc, sub_zero, ENNReal.ofReal_div_of_pos ht, ENNReal.div_eq_inv_mul]
+        using mul_le_mul_right (measure_mono (μ := volume) hs) (ENNReal.ofReal T)⁻¹
+  have hz : Tendsto (fun T ↦ ENNReal.ofReal (M / T)) atTop (𝓝 0) := by
+    simpa only [ENNReal.ofReal_zero, id_eq] using ENNReal.tendsto_ofReal
+      ((tendsto_const_nhds (x := M)).div_atTop (tendsto_id (α := ℝ)))
+  have hv := (ProbabilityMeasure.le_liminf_measure_open_of_tendsto hw ho).trans
+    ((liminf_le_limsup).trans ((limsup_le_limsup ((eventually_gt_atTop 0).mono bound)).trans_eq
+      hz.limsup_eq))
+  fun x hx ↦ le_of_not_gt fun h ↦ hv.not_gt
+    ((Measure.mem_support_iff_forall x).mp hx G (ho.mem_nhds h))
+
+variable {μ : Measure ℝ} {T t : ℝ}
+
+private lemma rapid_fraction (hr : Rapid μ) :
+    ∃ D : ℝ, 0 ≤ D ∧ ∀ T : ℝ, 1 ≤ T → ∀ z : ℂ, z.re ∈ Icc leftLine rightLine →
+      ‖multiplier μ T (spectralPoint z)‖ * (1 + |z.im|) ^ (9 / 64 : ℝ)
+        ≤ D * Real.exp (T * (9 / 64)) :=
+  let ⟨C,hC,h⟩ := hr 0
+  let ⟨B,_,b⟩ := hr 1
+  let D := max C B
+  have hd : 0 ≤ D := hC.trans (le_max_left _ _)
+  ⟨D, hd, fun T ht z hz ↦
+    let m := ‖multiplier μ T (spectralPoint z)‖
+    let H := 1 + |z.im|
+    have hp : 0 < H := add_pos_of_pos_of_nonneg zero_lt_one (abs_nonneg _)
+    have he := Real.exp_pos T
+    have h₀ : m ≤ D := (show m ≤ C by simpa [m] using h T ht z hz).trans (le_max_left _ _)
+    have h₁ : m * H ≤ D * Real.exp T :=
+      (show m * H ≤ B * Real.exp T by simpa [m,H] using b T ht z hz).trans
+        (mul_le_mul_of_nonneg_right (le_max_right _ _) he.le)
+    have hw : m * H ^ (9 / 64 : ℝ) ≤ D * (Real.exp T) ^ (9 / 64 : ℝ) :=
+      (le_total H (Real.exp T)).elim
+        (fun hle ↦ mul_le_mul h₀
+          (Real.rpow_le_rpow hp.le hle (by norm_num))
+          (Real.rpow_nonneg hp.le _) hd)
+        (fun hle ↦
+          have eq (x : ℝ) (hx : 0 < x) : x ^ (9 / 64 : ℝ) * x ^ (55 / 64 : ℝ) = x := by
+            rw [← Real.rpow_add hx, show (9 / 64 : ℝ) + 55 / 64 = 1 by norm_num, Real.rpow_one]
+          (mul_le_mul_iff_left₀ (Real.rpow_pos_of_pos he (55 / 64))).mp
+            ((mul_le_mul_of_nonneg_left (Real.rpow_le_rpow he.le hle (by norm_num))
+              (by positivity : 0 ≤ m * H ^ (9 / 64 : ℝ))).trans
+              (by simpa only [mul_assoc, eq _ he, eq _ hp] using h₁)))
+    hw.trans_eq (congrArg (D * ·) (Real.exp_mul _ _).symm)⟩
+
+private lemma rapidly_summable (hc : Conditions) (hr : Rapid μ) :
+    ∀ᶠ T in atTop, Summable (fun ρ : ZeroZeta ↦ coefficient ρ * multiplier μ T (ρ.val / 2)) :=
+  let ⟨L,hL,h⟩ := rapid_first hc.1 hr
+  h.mono fun T ht ↦
+    ((hc.2.2.add (summable_zero_weight hc.1)).mul_left (L * Real.exp T)).of_norm_bounded
+      fun ρ ↦
+        have hp : 0 ≤ L * Real.exp T := mul_nonneg (zero_le_one.trans hL) (Real.exp_pos _).le
+        have hn : ‖2 - ρ.val‖ ≤ 2 + |ρ.val.im| :=
+          (Complex.norm_le_abs_re_add_abs_im _).trans (by
+            norm_num [Complex.sub_re, Complex.sub_im, critical hc.1, abs_of_nonneg])
+        have hh : 0 < ‖2 - ρ.val‖ := norm_pos_iff.mpr (sub_ne_zero.mpr (fun he ↦
+          absurd ((congrArg Complex.re he).trans (critical hc.1 ρ)) (by norm_num)))
+        have hk : ‖multiplier μ T (ρ.val / 2)‖ ≤ L * Real.exp T * zeroWeight ρ :=
+          (le_div_iff₀ hh).mpr
+            ((mul_le_mul_of_nonneg_left hn (norm_nonneg _)).trans
+              ((div_le_iff₀ (Real.exp_pos _)).mp (by simpa [mul_div_assoc] using ht ρ)))
+        (norm_mul _ _).le.trans ((mul_le_mul_of_nonneg_left hk (norm_nonneg _)).trans
+          ((mul_left_comm _ _ _).le.trans (mul_le_mul_of_nonneg_left
+            (by nlinarith [sq_nonneg (‖coefficient ρ‖ - zeroWeight ρ),
+              sq_nonneg ‖coefficient ρ‖, sq_nonneg (zeroWeight ρ)]) hp)))
+
+private lemma phase_summable {c : ZeroZeta → ℂ} (hs : Summable c) (t : ℝ) :
+    Summable (fun ρ ↦ c ρ * wave (frequency ρ) t) :=
+  hs.norm.of_norm_bounded fun ρ ↦ by simp [wave, Complex.norm_exp]
+
+private def seriesValue (c : ZeroZeta → ℂ) (t : ℝ) : ℂ :=
+  ∑' ρ, c ρ * wave (frequency ρ) t
+
+private lemma shifted_edges (hc : Conditions) (hr : Rapid μ) (ht : 1 ≤ T) (hu : 0 < t) :
+    EdgeDecay spectralPole (shiftIntegrand (spectrum μ T) t) leftLine rightLine :=
+  let ⟨n,C,hC,y,hy,h⟩ := selected_heights hc.1 hc.2.1
+  let ⟨M,_,hb⟩ := rapid_absorb hr ht n hC
+  let K := Real.exp (2 * Real.pi * t * rightLine)
+  let B : ℕ → ℝ := fun k ↦ M / (1 + y k) ^ 2
+  have hB : Tendsto B atTop (𝓝 0) := inv_sq_limit M hy
+  ⟨y, fun k ↦ K * B k, hy, by simpa using hB.const_mul K, fun k ↦
+    ⟨(h k).1,(h k).2.1,fun x hx ↦
+      have hw (v : ℝ) (hv : |v| = y k) :
+          ‖shiftIntegrand (spectrum μ T) t (x + v * Complex.I)‖ ≤ K * B k :=
+        have h₁ := Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hx.2
+          (by positivity : 0 ≤ 2 * Real.pi * t))
+        let z := (x : ℂ) + v * Complex.I
+        have hz : z.re ∈ Icc leftLine rightLine := by simpa [z] using hx
+        have hi : |z.im| = y k := by simpa [z] using hv
+        have hw' : ‖spectrum μ T z‖ ≤ B k := by
+          simpa only [hi,B] using hb _ hz ((h k).2.2 _ hz hi)
+        (shift_norm _ _ _ _).le.trans (mul_le_mul h₁ hw' (norm_nonneg _) (Real.exp_pos _).le)
+      ⟨hw _ (abs_of_pos (h k).1), hw _ ((abs_neg _).trans (abs_of_pos (h k).1))⟩⟩⟩
+
+private lemma spectral_phase (rh : RiemannHypothesis) (ρ : ZeroZeta) (t : ℝ) :
+    Complex.exp (↑(2 * Real.pi * t) * spectralPole ρ) = wave (frequency ρ) t :=
+  have he : ρ.val / 2 - 1 / 4 = (↑(frequency ρ) : ℂ) * Complex.I :=
+    Complex.ext (by norm_num [Complex.div_ofNat_re, critical rh, Complex.sub_re])
+      (by norm_num [Complex.div_ofNat_im, frequency, Complex.sub_im])
+  congrArg Complex.exp (show ↑(2 * Real.pi * t) * spectralPole ρ =
+      (↑(frequency ρ) : ℂ) * Complex.I * ↑t by
+    rw [spectralPole, he, Complex.ofReal_mul, mul_comm, div_mul_eq_mul_div,
+      mul_left_comm _ _ (↑t : ℂ), mul_div_cancel_left₀ _ tau_ne])
+
+private lemma shifted_residue [IsProbabilityMeasure μ] (hc : Conditions)
+    (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1) (ht : 0 ≤ T) (t : ℝ) (ρ : ZeroZeta) :
+    Tendsto (fun z ↦ (z - spectralPole ρ) * shiftIntegrand (spectrum μ T) t z)
+      (𝓝[≠] (spectralPole ρ))
+      (𝓝 (coefficient ρ * multiplier μ T (ρ.val / 2) * wave (frequency ρ) t /
+        ↑(2 * Real.pi))) :=
+  have hf : Continuous (fun z : ℂ ↦ Complex.exp (↑(2 * Real.pi * t) * z)) := by fun_prop
+  have h := (spectrum_residue hc hm ht ρ).mul
+    (hf.continuousAt.tendsto.mono_left nhdsWithin_le_nhds)
+  by simpa only [shiftIntegrand, spectral_phase hc.1, div_mul_eq_mul_div, @mul_assoc ℂ _,
+      mul_comm (spectrum μ T _)] using h
+
+variable [IsProbabilityMeasure μ]
+
+private lemma right_inverse [NullSingletonClass μ] (rh : RiemannHypothesis)
+    (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1) (hr : Rapid μ) (ht : 1 ≤ T) (hu : 0 < t) :
+    Integrable (vertical (shiftIntegrand (spectrum μ T) t) rightLine) ∧
+      (∫ y, vertical (shiftIntegrand (spectrum μ T) t) rightLine y) = forwardSmooth μ T t :=
+  have hs := strip_decay_of_growth rh hm hr (positive_strip_growth rh) ht
+    (a := rightLine) ⟨right_pos, le_rfl⟩
+  have hd : 1 < 1 / 4 + 2 * Real.pi * rightLine := by
+    rw [rightLine, mul_div_cancel₀ _ (by positivity)]
+    norm_num
+  have hi := inverse_on_strip rh hm (zero_le_one.trans ht) right_pos le_rfl hd hs
+  ⟨shift_integrable _ hs.1, by
+    rw [shift_inverse, hi, weightedSignal, bilateral_pos hm (zero_le_one.trans ht) hu,
+      mul_left_comm, neg_mul, Real.exp_neg, Complex.ofReal_inv, mul_inv_cancel₀
+      (Complex.ofReal_ne_zero.mpr (Real.exp_pos _).ne'), mul_one]⟩
+
+omit [IsProbabilityMeasure μ] in
+private lemma left_majorant (rh : RiemannHypothesis) (hr : Rapid μ) :
+    ∃ g : ℝ → ℝ, Integrable g ∧ ∀ T : ℝ, 1 ≤ T → ∀ t y : ℝ,
+      ‖vertical (shiftIntegrand (spectrum μ T) t) leftLine y‖ ≤
+        Real.exp (T * (9 / 64) - t / 8) * g y :=
+  let ⟨C,hC,h⟩ := Fine.strengthened rh
+  let ⟨D,_,b⟩ := rapid_fraction hr
+  let g := fun y : ℝ ↦ C * D * (1 + |y|) ^ (-(129 / 128 : ℝ))
+  have hg : Integrable g := by
+    simpa only [Real.norm_eq_abs, g] using!
+      (integrable_one_add_norm (μ := (volume : Measure ℝ)) (r := 129 / 128)
+        (by norm_num)).const_mul (C * D)
+  ⟨g, hg, fun T ht t y ↦
+    let z : ℂ := leftLine + y * Complex.I
+    let H : ℝ := 1 + |y|
+    let M := ‖multiplier μ T (spectralPoint z)‖
+    have hp : 0 < H := by positivity
+    have hz : z.re = leftLine := by simp [z]
+    have hy : z.im = y := by simp [z]
+    have ha : ‖zetaValue z‖ ≤ C * H ^ (-(111 / 128 : ℝ)) :=
+      by simpa only [hy] using h z hz
+    have hb : M * H ^ (9 / 64 : ℝ) ≤ D * Real.exp (T * (9 / 64)) :=
+      by simpa only [hy] using b T ht z ⟨hz.ge, hz.le.trans (left_neg.trans right_pos).le⟩
+    have he : 2 * Real.pi * t * leftLine = -t / 8 := by
+      rw [leftLine, mul_right_comm, mul_div_cancel₀ _ (by positivity)]
+      ring
+    calc
+      _ = Real.exp (-t / 8) * (‖zetaValue z‖ * M) := by
+        rw [vertical, shift_norm, he, spectrum, norm_mul]
+        rfl
+      _ ≤ Real.exp (-t / 8) * (C * H ^ (-(111 / 128 : ℝ)) * M) :=
+        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right ha (norm_nonneg _))
+          (Real.exp_pos _).le
+      _ = Real.exp (-t / 8) * (C * H ^ (-(129 / 128 : ℝ))) * (M * H ^ (9 / 64 : ℝ)) := by
+        rw [show -(111 / 128 : ℝ) = -(129 / 128 : ℝ) + 9 / 64 by norm_num,
+          Real.rpow_add hp]
+        ring
+      _ ≤ Real.exp (-t / 8) * (C * H ^ (-(129 / 128 : ℝ))) * (D * Real.exp (T * (9 / 64))) :=
+        mul_le_mul_of_nonneg_left hb (by positivity)
+      _ = _ := by
+        rw [sub_eq_add_neg, Real.exp_add, ← neg_div 8 t]
+        dsimp only [g, H]
+        ring⟩
+
+private lemma shifted_pointwise [NullSingletonClass μ] (hc : Conditions)
+    (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1) (hr : Rapid μ) (ht : 1 ≤ T) (hu : 0 < t)
+    (hs : Summable (fun ρ : ZeroZeta ↦ coefficient ρ * multiplier μ T (ρ.val / 2)))
+    (hl : Integrable (vertical (shiftIntegrand (spectrum μ T) t) leftLine)) :
+    forwardSmooth μ T t -
+      seriesValue (fun ρ ↦ coefficient ρ * multiplier μ T (ρ.val / 2)) t =
+        ∫ y, vertical (shiftIntegrand (spectrum μ T) t) leftLine y :=
+  have hp (ρ : ZeroZeta) : (spectralPole ρ).re ∈ Ioo leftLine rightLine :=
+    (pole_re hc.1 ρ).symm ▸ (show 0 ∈ Ioo leftLine rightLine from ⟨left_neg, right_pos⟩)
+  have h := right_inverse hc.1 hm hr ht hu
+  have hv := shift_across_poles _ ((phase_summable hs t).div_const (↑(2 * Real.pi) : ℂ))
+    (left_neg.trans right_pos).le injective_pole hp (finite_poles hc.1)
+    (F := shiftIntegrand (spectrum μ T) t) (fun z hz hn ↦
+      (show DifferentiableAt ℂ (fun w ↦ Complex.exp (↑(2 * Real.pi * t) * w)) z by
+        fun_prop).mul (spectral_off_poles hm (zero_le_one.trans ht) z hz.1 hn))
+    (shifted_residue hc hm (zero_le_one.trans ht) t) hl h.1 (shifted_edges hc hr ht hu)
+  by
+    rw [h.2, tsum_div_const, show 2 * (Real.pi : ℂ) = ↑(2 * Real.pi) by simp,
+      mul_div_cancel₀ _ tau_ne] at hv
+    exact sub_eq_iff_eq_add.mpr ((sub_eq_iff_eq_add.mp hv).trans (add_comm _ _))
+
+private lemma smoothing_expansion [NullSingletonClass μ] (hc : Conditions)
+    (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1) (hr : Rapid μ) :
+    ∃ C : ℝ, ∀ᶠ T in atTop, ∃ c : ZeroZeta → ℂ, Summable c ∧
+      ∀ t : ℝ, 0 < t → ‖forwardSmooth μ T t - seriesValue c t‖ ≤
+        Real.exp (T * (9 / 64) - t / 8) * C :=
+  let ⟨g, hg, h⟩ := left_majorant hc.1 hr
+  ⟨∫ y, g y, ((eventually_ge_atTop 1).and (rapidly_summable hc hr)).mono fun T ht ↦
+    ⟨_, ht.2, fun t hu ↦
+      let F := vertical (shiftIntegrand (spectrum μ T) t) leftLine
+      let K := Real.exp (T * (9 / 64) - t / 8)
+      have hf : Continuous F :=
+        continuous_iff_continuousAt.mpr fun y ↦
+          let z : ℂ := leftLine + y * Complex.I
+          have hz : z.re = leftLine := by simp [z]
+          have hn : ∀ ρ, z ≠ spectralPole ρ := fun ρ he ↦ left_neg.ne
+            (hz.symm.trans ((congrArg Complex.re he).trans (pole_re hc.1 ρ)))
+          have hv := (show DifferentiableAt ℂ
+            (fun w ↦ Complex.exp (↑(2 * Real.pi * t) * w)) z by fun_prop).mul
+              (spectral_off_poles hm (zero_le_one.trans ht.1) z hz.ge hn)
+          hv.continuousAt.comp (f := fun y : ℝ ↦ (leftLine : ℂ) + y * Complex.I) (by fun_prop)
+      have hi : Integrable F := (hg.const_mul K).mono' hf.aestronglyMeasurable
+        (Eventually.of_forall (h T ht.1 t))
+      (congrArg norm (shifted_pointwise hc hm hr ht.1 hu ht.2 hi)).le.trans
+        ((norm_integral_le_of_norm_le (hg.const_mul K) (Eventually.of_forall (h T ht.1 t))).trans_eq (integral_const_mul _ _))⟩⟩
+
+private lemma forward_fine (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1) (ht : 0 ≤ T)
+    (t : ℝ) :
+    ‖forwardSmooth μ T t - signal t‖ ≤
+      2 * mainBound * Real.exp 1 * Real.exp (3 * t / 4 - T) + Real.exp (-t / 4) :=
+  have hi : Integrable (fun v ↦ signal (t + v * Real.exp (-T))) μ :=
+    Integrable.of_bound (signal_measurable.comp (by fun_prop)).aestronglyMeasurable _
+      (hm.mono fun _ hv ↦ smooth_point_bound le_rfl hv)
+  have hb (v : ℝ) (hv : v ∈ Icc (0 : ℝ) 1) :
+      ‖signal (t + v * Real.exp (-T)) - signal t‖ ≤
+        2 * mainBound * Real.exp 1 * Real.exp (3 * t / 4 - T) + Real.exp (-t / 4) :=
+    have hp := Real.exp_pos (-T)
+    have h₁ : v * Real.exp (-T) ≤ Real.exp (-T) := mul_le_of_le_one_left hp.le hv.2
+    have h₂ := h₁.trans (Real.exp_le_one_iff.mpr (neg_nonpos.mpr ht))
+    have hu : t ≤ t + v * Real.exp (-T) := le_add_of_nonneg_right (mul_nonneg hv.1 hp.le)
+    have h₃ : Real.exp (t + v * Real.exp (-T)) * (t + v * Real.exp (-T) - t) ≤
+        Real.exp (t + 1 - T) :=
+      (mul_le_mul_of_nonneg_left ((add_sub_cancel_left _ _).le.trans h₁)
+        (Real.exp_pos _).le).trans
+          ((Real.exp_add _ _).symm.le.trans (Real.exp_le_exp.mpr (by linarith)))
+    (signal_increment hu).trans ((mul_le_mul_of_nonneg_left
+      (add_le_add_left (mul_le_mul_of_nonneg_left h₃ (mul_nonneg zero_le_two mainBound_pos.le)) _)
+      (Real.exp_pos _).le).trans_eq (by
+        rw [mul_add, mul_one, mul_left_comm, ← Real.exp_add, mul_assoc (2 * mainBound),
+          ← Real.exp_add, show -t / 4 + (t + 1 - T) = 1 + (3 * t / 4 - T) by ring]))
+  by simpa only [integral_sub hi (integrable_const _), integral_const, probReal_univ, one_smul,
+      mul_one, forwardSmooth] using norm_integral_le_of_norm_le_const
+        (f := fun v ↦ signal (t + v * Real.exp (-T)) - signal t)
+        (hm.mono hb)
+
+end Pointwise
+
+section Recurrence
+
+open Set
+
+private abbrev Phases := ZeroZeta → Metric.closedBall (0 : ℂ) 1
+
+private def phase (s : ℝ) : Phases :=
+  fun ρ ↦ ⟨wave (frequency ρ) s, by simp [wave, Complex.norm_exp]⟩
+
+private def phaseGap (c : ZeroZeta → ℂ) (x y : Phases) : ℝ :=
+  ∑' ρ, ‖c ρ‖ * ‖(x ρ).val - (y ρ).val‖
+
+private lemma gap_continuous {c : ZeroZeta → ℂ} (hc : Summable c) (x : Phases) :
+    Continuous (phaseGap c x) :=
+  continuous_tsum
+    (f := fun ρ (y : Phases) ↦ ‖c ρ‖ * ‖(x ρ).val - (y ρ).val‖)
+    (fun _ ↦ by fun_prop) (hc.norm.mul_right 2) fun ρ y ↦
+    have hx : ‖(x ρ).val‖ ≤ 1 := by simpa only [Metric.mem_closedBall, dist_zero_right] using (x ρ).property
+    have hy : ‖(y ρ).val‖ ≤ 1 := by simpa only [Metric.mem_closedBall, dist_zero_right] using (y ρ).property
+    have h := (norm_sub_le (x ρ).val (y ρ).val).trans
+      ((add_le_add hx hy).trans_eq one_add_one_eq_two)
+    (Real.norm_of_nonneg (mul_nonneg (norm_nonneg _) (norm_nonneg _))).le.trans
+      (mul_le_mul_of_nonneg_left h (norm_nonneg _))
+
+private lemma phase_cover {c : ZeroZeta → ℂ} (hc : Summable c) {ε : ℝ} (he : 0 < ε) :
+    ∃ S : Finset ℝ, ∀ t, ∃ s ∈ S, phaseGap c (phase s) (phase t) < ε :=
+  let U (s : ℝ) := {x | phaseGap c (phase s) x < ε}
+  have hu : ∀ s, IsOpen (U s) :=
+    fun s ↦ isOpen_lt (gap_continuous hc (phase s)) continuous_const
+  have hh : closure (range phase) ⊆ ⋃ s, U s :=
+    fun x hx ↦
+      have hz : phaseGap c x x < ε := by simpa [phaseGap] using he
+      let ⟨y, hy, s, hs⟩ := (_root_.mem_closure_iff.mp hx) _
+        (isOpen_lt (gap_continuous hc x) (continuous_const (y := ε))) hz
+      have ht : phaseGap c x y < ε := hy
+      have hu : phaseGap c (phase s) x = phaseGap c x (phase s) :=
+        tsum_congr fun _ ↦ congrArg (_ * ·) (norm_sub_rev _ _)
+      mem_iUnion.mpr ⟨s, hu.trans_lt (hs.symm ▸ ht)⟩
+  let ⟨S, hS⟩ := isClosed_closure.isCompact.elim_finite_subcover U hu hh
+  ⟨S, fun t ↦
+    let ⟨s, hs, he⟩ := mem_iUnion₂.mp (hS (subset_closure (mem_range_self t)))
+    ⟨s, hs, he⟩⟩
+
+private lemma phase_translate {c : ZeroZeta → ℂ} (hc : Summable c) (s t a : ℝ) :
+    ‖seriesValue c (s + a) - seriesValue c (t + a)‖ ≤ phaseGap c (phase s) (phase t) :=
+  have ha := phase_summable hc (s + a)
+  have hb := phase_summable hc (t + a)
+  have he (w : ℝ) (u : ℝ) : wave w (u + a) = wave w u * wave w a := by
+    simp only [wave, Complex.ofReal_add, mul_add, Complex.exp_add]
+  have h₁ (w : ℝ) : ‖wave w a‖ = 1 := by simp [wave, Complex.norm_exp]
+  calc
+    _ = ‖∑' ρ, (c ρ * wave (frequency ρ) (s+a) - c ρ * wave (frequency ρ) (t+a))‖ :=
+      congrArg norm (ha.tsum_sub hb).symm
+    _ ≤ _ := (norm_tsum_le_tsum_norm (ha.sub hb).norm).trans_eq <|
+      tsum_congr fun ρ ↦ by simp only [he, ← mul_sub, ← sub_mul,
+        norm_mul, h₁, mul_one, phase]
+
+
+
+private def excess (τ A x : ℝ) : ℝ := max (τ * x - A) 0
+
+private def excessTime (τ A t : ℝ) : ℝ := excess τ A (signal t).re
+
+private lemma excess_cont (τ A : ℝ) : Continuous (excess τ A) :=
+  ((continuous_const.mul continuous_id).sub continuous_const).max continuous_const
+
+private lemma excess_nonneg (τ A x : ℝ) : 0 ≤ excess τ A x := le_max_right _ _
+
+private lemma excess_bound (τ A x : ℝ) : excess τ A x ≤ τ ^ 2 + |A| + x ^ 2 :=
+  max_le (by nlinarith [neg_le_abs A, sq_nonneg (τ - x), sq_nonneg x, sq_nonneg τ])
+    (by positivity)
+
+private lemma excess_integrable (τ A : ℝ) {ν : Measure ℝ} [IsFiniteMeasure ν]
+    (hi : Integrable (fun x : ℝ ↦ x ^ 2) ν) : Integrable (excess τ A) ν :=
+  ((integrable_const (τ ^ 2 + |A|)).add hi).mono' (excess_cont τ A).aestronglyMeasurable
+    (Eventually.of_forall fun x ↦ (Real.norm_of_nonneg (excess_nonneg τ A x)).le.trans
+      (excess_bound τ A x))
+
+private lemma clipped_excess (τ A : ℝ) (n : ℕ) :
+    ∃ f : BoundedContinuousFunction ℝ ℝ, (∀ x, τ * x ≤ A → f x = 0) ∧
+      ∀ x, excess τ A x ≤ f x + (x ^ 2 - clipped n x) :=
+  let K := τ ^ 2 + |A| + n
+  have hk : 0 ≤ K := by positivity
+  have hf : Continuous (fun x ↦ min (excess τ A x) K) :=
+    (excess_cont τ A).min continuous_const
+  let F := BoundedContinuousFunction.ofNormedAddCommGroup _ hf K
+    (fun x ↦ (Real.norm_of_nonneg (le_min (excess_nonneg τ A x) hk)).le.trans (min_le_right _ _))
+  have h₁ (x : ℝ) : F x = min (excess τ A x) K := rfl
+  ⟨F, fun x hx ↦ (h₁ x).trans (by simp [excess, sub_nonpos.mpr hx, hk]),
+    fun x ↦
+      have he : clipped n x = min (x ^ 2) (n : ℝ) := rfl
+      have hh : excess τ A x ≤ τ ^ 2 + |A| + x ^ 2 := excess_bound τ A x
+      by rw [h₁, he, ← min_add_add_right]
+         exact le_min (le_add_of_nonneg_right (sub_nonneg.mpr (min_le_left _ _)))
+           (by unfold K; linarith [min_le_right (x ^ 2) (n : ℝ)])⟩
+
+private lemma excess_zero (hc : Conditions) (ν : ProbabilityMeasure ℝ)
+    (hw : Tendsto empirical atTop (𝓝 ν)) (τ A : ℝ)
+    (ha : ∀ x ∈ (ν : Measure ℝ).support, τ * x ≤ A) :
+    Tendsto (fun U ↦ (∫ t in Ioc 0 U, excessTime τ A t) / U) atTop (𝓝 0) :=
+  let S := ∑' ρ, ‖coefficient ρ‖ ^ 2
+  have hlim : Tendsto (fun T ↦ ∫ x, excess τ A x ∂(empirical T)) atTop (𝓝 0) :=
+    tendsto_order.mpr ⟨fun _ he ↦ Eventually.of_forall fun _ ↦
+      he.trans_le (integral_nonneg (excess_nonneg τ A)), fun ε he ↦
+      let ⟨n, hn⟩ := ((clipped_moments hc ν hw).eventually_const_lt (sub_lt_self S he)).exists
+      let ⟨f, hf, hb⟩ := clipped_excess τ A n
+      have h0 : (∫ x, f x ∂ν) = 0 := (integral_congr_ae
+        (show f =ᵐ[(ν : Measure ℝ)] (fun _ ↦ (0 : ℝ)) from
+          (show ∀ᵐ x ∂(ν : Measure ℝ), x ∈ (ν : Measure ℝ).support from
+            Measure.support_mem_ae).mono fun x h ↦ hf x (ha x h))).trans (integral_zero _ _)
+      have ht := ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.mp hw
+      have hk := (ht f).add ((signal_energy hc).sub (ht (clipped n)))
+      have hl : (∫ x, f x ∂ν) + (S - ∫ x, clipped n x ∂ν) < ε :=
+        by rw [h0, zero_add]; exact sub_lt_comm.mp hn
+      ((hk.eventually_lt_const hl).and (eventually_gt_atTop 0)).mono fun T h ↦
+        have hx := (empirical_square h.2).1
+        have hy := (clipped n).integrable (empirical T : Measure ℝ)
+        (integral_mono (excess_integrable τ A hx) ((f.integrable _).add (hx.sub hy)) hb).trans_lt
+          (by simpa only [integral_add' (f.integrable _) (hx.sub hy), integral_sub' hx hy,
+            (empirical_square h.2).2] using h.1)⟩
+  hlim.congr' ((eventually_gt_atTop 0).mono fun T ht ↦ by
+    rw [empirical_integral _ (excess_cont τ A), window_eq ht, integral_smul_measure,
+      ENNReal.toReal_inv, ENNReal.toReal_ofReal ht.le, smul_eq_mul]
+    exact (div_eq_inv_mul _ _).symm)
+
+private lemma excessTime_bound (τ A b t : ℝ) (ht : t ≤ b) :
+    ‖excessTime τ A t‖ ≤ τ ^ 2 + |A| + (mainBound * Real.exp (3 * b / 4)) ^ 2 :=
+  (Real.norm_of_nonneg (excess_nonneg τ A _)).le.trans
+    ((excess_bound τ A _).trans (add_le_add_right
+      ((signal_sq t).symm.le.trans (pow_le_pow_left₀ (norm_nonneg _)
+        ((signal_bound _).trans (mul_le_mul_of_nonneg_left
+          (Real.exp_le_exp.mpr (by linarith)) mainBound_pos.le)) 2)) _))
+
+private lemma excessTime_measurable (τ A : ℝ) : Measurable (excessTime τ A) :=
+  (excess_cont τ A).measurable.comp measurable_real_signal
+
+private lemma excessTime_local (τ A U : ℝ) : IntegrableOn (excessTime τ A) (Ioc 0 U) :=
+  Integrable.of_bound (excessTime_measurable τ A).aestronglyMeasurable _
+    (ae_restrict_of_forall_mem measurableSet_Ioc fun t ht ↦ excessTime_bound τ A U t ht.2)
+
+variable {μ : Measure ℝ} [IsProbabilityMeasure μ] {T : ℝ}
+
+private def averageExcess (μ : Measure ℝ) (T τ A t : ℝ) : ℝ :=
+  ∫ v, excessTime τ A (t + v * Real.exp (-T)) ∂μ
+
+private lemma positive_control (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1)
+    (T τ A t : ℝ) :
+    τ * (forwardSmooth μ T t).re - A ≤ averageExcess μ T τ A t :=
+  have hi : Integrable (fun v ↦ signal (t + v * Real.exp (-T))) μ :=
+    Integrable.of_bound (signal_measurable.comp (by fun_prop)).aestronglyMeasurable _
+      (hm.mono fun _ hv ↦ smooth_point_bound le_rfl hv)
+  have hj : Integrable (fun v ↦ excessTime τ A (t + v * Real.exp (-T))) μ :=
+    Integrable.of_bound ((excessTime_measurable τ A).comp (by fun_prop)).aestronglyMeasurable _
+      (hm.mono fun _ hv ↦ excessTime_bound τ A (t + Real.exp (-T)) _
+        (add_le_add_right (mul_le_of_le_one_left (Real.exp_pos _).le hv.2) _))
+  have hu := integral_mono ((hi.re.const_mul τ).sub (integrable_const A)) hj
+    (fun _ ↦ le_max_left _ _)
+  by simpa only [integral_sub' (hi.re.const_mul τ) (integrable_const A), integral_const_mul,
+      integral_re hi, integral_const, probReal_univ, one_smul, forwardSmooth, averageExcess] using! hu
+
+private lemma shifted_average_bound (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1)
+    (T τ A s U : ℝ) (hs : 0 ≤ s) (hu : s + Real.exp (-T) ≤ U) :
+    IntegrableOn (fun u ↦ averageExcess μ T τ A (u+s)) (Ioc 0 U) ∧
+      (∫ u in Ioc 0 U, averageExcess μ T τ A (u+s)) ≤
+        ∫ u in Ioc 0 (2*U), excessTime τ A u :=
+  let m := volume.restrict (Ioc 0 U)
+  let F := fun u v ↦ excessTime τ A (u + s + v * Real.exp (-T))
+  have hU : 0 < U := (add_pos_of_nonneg_of_pos hs (Real.exp_pos _)).trans_le hu
+  have hd (v : ℝ) (hv : v ∈ Icc (0 : ℝ) 1) :
+      s + v * Real.exp (-T) ∈ Icc 0 U :=
+    ⟨add_nonneg hs (mul_nonneg hv.1 (Real.exp_pos _).le),
+      (add_le_add_right (mul_le_of_le_one_left (Real.exp_pos _).le hv.2) _).trans hu⟩
+  have hi : Integrable (Function.uncurry F) (m.prod μ) :=
+    have h₁ : ∀ᵐ z ∂m.prod μ, z.1 ∈ Ioc 0 U :=
+      Measure.quasiMeasurePreserving_fst.ae (ae_restrict_mem measurableSet_Ioc)
+    have h₂ : ∀ᵐ z ∂m.prod μ, z.2 ∈ Icc 0 1 := Measure.quasiMeasurePreserving_snd.ae hm
+    have hf : Measurable (Function.uncurry F) :=
+      (excessTime_measurable τ A).comp
+        (show Measurable (fun z : ℝ × ℝ ↦ z.1 + s + z.2 * Real.exp (-T)) by fun_prop)
+    Integrable.of_bound hf.aestronglyMeasurable _ ((h₁.and h₂).mono fun z hz ↦
+      excessTime_bound τ A (2 * U) _ (show z.1 + s + z.2 * Real.exp (-T) ≤ 2 * U from
+        by linarith [(hd _ hz.2).2, hz.1.2]))
+  have hb : ∀ᵐ v ∂μ, (∫ u, F u v ∂m) ≤ ∫ u in Ioc 0 (2*U), excessTime τ A u :=
+    hm.mono fun v hv ↦
+      let d := s + v * Real.exp (-T)
+      have he : (∫ u, F u v ∂m) = ∫ u in Ioc (0+d) (U+d), excessTime τ A u := by
+        simpa only [intervalIntegral.integral_of_le hU.le,
+          intervalIntegral.integral_of_le (add_le_add_left hU.le d), F, m, d, add_assoc] using
+            intervalIntegral.integral_comp_add_right (a := 0) (b := U) (excessTime τ A) d
+      he.le.trans (setIntegral_mono_set (excessTime_local τ A (2 * U))
+        (Eventually.of_forall fun _ ↦ excess_nonneg τ A _)
+        (Eventually.of_forall fun _ hz ↦ ⟨(show 0 ≤ 0 + d from
+          le_add_of_nonneg_right (hd v hv).1).trans_lt hz.1,
+          hz.2.trans (show U+d ≤ 2*U by linarith [show d ≤ U from (hd v hv).2])⟩))
+  ⟨hi.integral_prod_left, (integral_integral_swap hi).le.trans
+    ((integral_mono_ae hi.integral_prod_right (integrable_const _) hb).trans_eq
+      (by simp))⟩
+
+private lemma no_positive_cover (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1) (T τ A : ℝ)
+    (hz : Tendsto (fun U ↦ (∫ t in Ioc 0 U, excessTime τ A t) / U) atTop (𝓝 0))
+    (S : Finset ℝ) (d : ℝ → ℝ) (hd : ∀ s ∈ S, 0 ≤ d s)
+    (ε : ℝ) (he : ∀ t : ℝ, 0 ≤ t → ∃ s ∈ S, ε ≤ averageExcess μ T τ A (t + d s)) :
+    ε ≤ 0 :=
+  let G s u := averageExcess μ T τ A (u + d s)
+  let I U := ∫ t in Ioc 0 (2 * U), excessTime τ A t
+  have hi : Tendsto (fun U ↦ I U / (2*U)) atTop (𝓝 0) :=
+    hz.comp (tendsto_id.const_mul_atTop zero_lt_two)
+  have hv : Tendsto (fun U ↦ (S.card : ℝ) * 2 * (I U / (2 * U))) atTop (𝓝 0) :=
+    by simpa only [mul_zero] using hi.const_mul ((S.card : ℝ) * 2)
+  have hj : ∀ᶠ U in atTop, ∀ s ∈ S, d s + Real.exp (-T) ≤ U :=
+    (eventually_all_finset S).mpr fun _ _ ↦ eventually_ge_atTop _
+  ge_of_tendsto hv (((eventually_gt_atTop 0).and hj).mono fun U hU ↦
+    have hb := fun s hs ↦ shifted_average_bound hm T τ A (d s) U (hd s hs) (hU.2 s hs)
+    have hg : ∀ s ∈ S, Integrable (G s) (volume.restrict (Ioc 0 U)) :=
+      fun s hs ↦ (hb s hs).1
+    have hn (t s : ℝ) : 0 ≤ G s t := integral_nonneg fun _ ↦ excess_nonneg τ A _
+    have hl : ∀ t ∈ Ioc 0 U, ε ≤ ∑ s ∈ S, G s t :=
+      fun t ht ↦
+        let ⟨s, hs, h⟩ := he t ht.1.le
+        h.trans (Finset.single_le_sum (fun i _ ↦ hn t i) hs)
+    have hh : U * ε ≤ (S.card : ℝ) * I U := calc
+      _ = ∫ _t in Ioc 0 U, ε := by simp [Real.volume_real_Ioc_of_le hU.1.le]
+      _ ≤ ∫ t in Ioc 0 U, ∑ s ∈ S, G s t :=
+        setIntegral_mono_on (integrable_const _) (integrable_finsetSum _ hg) measurableSet_Ioc hl
+      _ = ∑ s ∈ S, ∫ t in Ioc 0 U, G s t := integral_finsetSum S hg
+      _ ≤ ∑ _s ∈ S, I U := Finset.sum_le_sum fun s hs ↦ (hb s hs).2
+      _ = _ := by simp
+    have hp := hU.1
+    by rw [← mul_div_assoc, le_div_iff₀ (by positivity)]
+       linarith)
+
+private lemma project_diff {τ : ℝ} (hτ : |τ| = 1) (x y : ℂ) :
+    τ * x.re - τ * y.re ≤ ‖x-y‖ :=
+  (abs_le.mp (show |τ * x.re - τ * y.re| ≤ ‖x-y‖ from
+    by simpa only [← mul_sub, abs_mul, hτ, one_mul, Complex.sub_re] using
+      Complex.abs_re_le_norm (x-y))).2
+
+private lemma series_bound (hm : ∀ᵐ v ∂μ, v ∈ Icc (0 : ℝ) 1)
+    {τ A : ℝ} (hτ : |τ| = 1)
+    (hz : Tendsto (fun U ↦ (∫ t in Ioc 0 U, excessTime τ A t) / U) atTop (𝓝 0))
+    {c : ZeroZeta → ℂ} (hs : Summable c)
+    (he : Tendsto (fun t ↦ ‖forwardSmooth μ T t - seriesValue c t‖) atTop (𝓝 0))
+    (u : ℝ) : τ * (seriesValue c u).re ≤ A :=
+  le_of_forall_pos_le_add fun ε hp ↦
+    have hε := half_pos hp
+    let ⟨S,hS⟩ := phase_cover hs hε
+    let ⟨K,hK⟩ := S.finite_toSet.bddAbove
+    let ⟨M,hM⟩ := eventually_atTop.1 ((eventually_ge_atTop 0).and
+      (he.eventually_le_const hε))
+    let d (s : ℝ) := M + K - s
+    have hd (s : ℝ) (h : s ∈ S) : 0 ≤ d s := by
+      linarith [(hM M le_rfl).1, show s ≤ K from hK h]
+    have hbound (t : ℝ) (ht : 0 ≤ t) :
+        ∃ s ∈ S, τ * (seriesValue c u).re - A - ε ≤ averageExcess μ T τ A (t + d s) :=
+      let r := t + (M + K) - u
+      let ⟨s, h, hv⟩ := hS r
+      have h₁ : ‖seriesValue c u - seriesValue c (t + d s)‖ ≤ ε / 2 :=
+        by simpa only [show s + (u - s) = u by ring,
+             show r + (u - s) = t + d s by unfold r d; ring] using
+           (phase_translate hs s r (u-s)).trans hv.le
+      have h₂ := (hM (t + d s) (by unfold d; linarith [show s ≤ K from hK h])).2
+      have h₃ := (project_diff hτ _ _).trans h₁
+      have h₄ := (project_diff hτ _ _).trans ((norm_sub_rev _ _).le.trans h₂)
+      have h₅ := positive_control hm T τ A (t + d s)
+      ⟨s, h, by linarith⟩
+    have h := no_positive_cover hm T τ A hz S d hd _ hbound
+    by linarith
+
+private lemma exp_rate (a : ℝ) (ha : a < 0) :
+    Tendsto (fun t : ℝ ↦ Real.exp (a * t)) atTop (𝓝 0) :=
+  Real.tendsto_exp_atBot.comp ((tendsto_const_mul_atBot_of_neg ha).mpr tendsto_id)
+
+private lemma fixed_error (C T : ℝ) :
+    Tendsto (fun t ↦ Real.exp (T * (9 / 64) - t / 8) * C) atTop (𝓝 0) :=
+  have h := ((exp_rate (-1 / 8) (by norm_num)).const_mul (Real.exp (T * (9 / 64)))).mul_const C
+  by simpa only [mul_zero, zero_mul, ← Real.exp_add, sub_eq_add_neg,
+       show ∀ t : ℝ, -1 / 8 * t = -(t / 8) by intro; ring] using h
+
+private lemma diagonal_error (C : ℝ) :
+    Tendsto (fun t : ℝ ↦ 2 * mainBound * Real.exp 1 *
+      Real.exp (3 * t / 4 - (4 / 5 * t)) + Real.exp (-t / 4) +
+        Real.exp (4 / 5 * t * (9 / 64) - t / 8) * C) atTop (𝓝 0) :=
+  have h := (((exp_rate (-1 / 20) (by norm_num)).const_mul
+    (2 * mainBound * Real.exp 1)).add (exp_rate (-1 / 4) (by norm_num))).add
+      ((exp_rate (-1 / 80) (by norm_num)).mul_const C)
+  by simpa only [mul_zero, zero_mul, add_zero,
+      show ∀ t : ℝ, -1 / 20 * t = 3 * t / 4 - (4 / 5 * t) by intro; ring,
+      show ∀ t : ℝ, -1 / 4 * t = -t / 4 by intro; ring,
+      show ∀ t : ℝ, -1 / 80 * t = 4 / 5 * t * (9 / 64) - t / 8 by intro; ring] using h
+
+end Recurrence
+
+private lemma support_recovery (hc : Conditions)
+    (ν : ProbabilityMeasure ℝ) (hw : Tendsto empirical atTop (𝓝 ν))
+    (τ : ℝ) (hτ : |τ| = 1) (A B : ℝ) (hab : A < B)
+    (ha : ∀ x ∈ (ν : Measure ℝ).support, τ * x ≤ A) :
+    ∀ᶠ t in atTop, τ * (signal t).re ≤ B :=
+  let ⟨μ, hp, hn, hm, hr⟩ := kernel_exists
+  letI : IsProbabilityMeasure μ := hp
+  letI : NullSingletonClass μ := hn
+  let ⟨C, he⟩ := smoothing_expansion hc hm hr
+  have hz := excess_zero hc ν hw τ A ha
+  have hT : Tendsto (fun t : ℝ ↦ 4 / 5 * t) atTop atTop :=
+    tendsto_id.const_mul_atTop (by norm_num)
+  have hd := (diagonal_error C).eventually_le_const (sub_pos.mpr hab)
+  (((eventually_gt_atTop 0).and (hT.eventually he)).and hd).mono fun t ht ↦
+    let T := 4 / 5 * t
+    let ⟨c, hs, h⟩ := ht.1.2
+    have ht' : 0 < t := ht.1.1
+    have hh : Tendsto (fun u ↦ ‖forwardSmooth μ T u - seriesValue c u‖) atTop (𝓝 0) :=
+      squeeze_zero' (Eventually.of_forall fun _ ↦ norm_nonneg _)
+        ((eventually_gt_atTop 0).mono h) (fixed_error C T)
+    have h₁ := series_bound hm hτ hz hs hh t
+    have h₂ := (project_diff hτ (forwardSmooth μ T t) _).trans (h t ht')
+    have h₃ := (project_diff hτ (signal t) (forwardSmooth μ T t)).trans
+      ((norm_sub_rev _ _).le.trans (forward_fine hm (show 0 ≤ T by positivity) t))
+    have h₄ := ht.2
+    by unfold T at h₂ h₃; linarith
+
+/-- Equation (12) for either sign. The equality takes place in the extended reals. -/
+theorem squarefree_support (hc : Conditions)
+    (ν : ProbabilityMeasure ℝ) (hw : Tendsto empirical atTop (𝓝 ν))
+    (τ : ℝ) (hτ : |τ| = 1) :
+    (⨆ x ∈ (ν : Measure ℝ).support, (↑(τ * x) : EReal)) =
+      limsup (fun t ↦ (↑(τ * (signal t).re) : EReal)) atTop :=
+  le_antisymm
+    (iSup₂_le fun x hx ↦ le_of_not_gt fun h ↦
+      let ⟨A, h₁, h₂⟩ := EReal.exists_between_coe_real h
+      h₂.not_ge (EReal.coe_le_coe (support_upper ν hw τ A
+        ((eventually_lt_of_limsup_lt h₁).mono fun _ h ↦ (EReal.coe_lt_coe_iff.mp h).le) x hx)))
+    (le_of_not_gt fun h ↦
+      let ⟨A, h₁, h₂⟩ := EReal.exists_between_coe_real h
+      let ⟨B, h₃, h₄⟩ := EReal.exists_between_coe_real h₂
+      have ha : ∀ x ∈ (ν : Measure ℝ).support, τ * x ≤ A :=
+        fun x hx ↦ EReal.coe_le_coe_iff.mp ((le_iSup₂_of_le x hx le_rfl).trans h₁.le)
+      h₄.not_ge (limsup_le_of_le (h := (support_recovery hc ν hw τ hτ A B
+        (EReal.coe_lt_coe_iff.mp h₃) ha).mono fun _ ht ↦ EReal.coe_le_coe ht)))
+
+
+/-- Corollary 2 through (12), including the existence of the very law used in
+both support equalities. -/
+theorem squarefree_corollary (hc : Conditions) :
+    ∃ ν : ProbabilityMeasure ℝ, Tendsto empirical atTop (𝓝 ν) ∧
+      Integrable (fun x : ℝ ↦ x ^ 2) (ν : Measure ℝ) ∧
+      (∫ x : ℝ, x ^ 2 ∂ν) = (∑' ρ, ‖coefficient ρ‖ ^ 2) ∧
+      ∀ τ : ℝ, |τ| = 1 →
+        (⨆ x ∈ (ν : Measure ℝ).support, (↑(τ * x) : EReal)) =
+          limsup (fun t ↦ (↑(τ * (signal t).re) : EReal)) atTop :=
+  let ⟨ν, hw, hi, hm⟩ := squarefree_distribution hc
+  ⟨ν, hw, hi, hm, squarefree_support hc ν hw⟩
+
+section CompactSupport
+
+open Asymptotics
+
+private lemma real_norm (t : ℝ) : ‖signal t‖ = |(signal t).re| := by
+  simp only [signal, Complex.norm_real, Real.norm_eq_abs, Complex.ofReal_re]
+
+private lemma signal_test (t C : ℝ) :
+    ‖signal t‖ ≤ C ↔ ‖error (Real.exp t)‖ ≤ C * ‖(Real.exp t) ^ (1 / 4 : ℝ)‖ :=
+  have hp : 0 < (Real.exp t) ^ (1 / 4 : ℝ) := by positivity
+  have he : Real.exp (-t / 4) = ((Real.exp t) ^ (1 / 4 : ℝ))⁻¹ := by
+    rw [Real.rpow_def_of_pos (Real.exp_pos _), Real.log_exp, ← Real.exp_neg]
+    ring_nf
+  by rw [signal, Complex.norm_real, norm_mul, Real.norm_of_nonneg (Real.exp_pos _).le, he,
+    ← div_eq_inv_mul, div_le_iff₀ hp, Real.norm_of_nonneg hp.le]
+
+private lemma pointwise_iff_bounded :
+    (error =O[atTop] fun x : ℝ ↦ x ^ (1 / 4 : ℝ)) ↔
+      ∃ C : ℝ, ∀ᶠ t in atTop, ‖signal t‖ ≤ C :=
+  isBigO_iff.trans ⟨fun ⟨C, hc⟩ ↦
+    ⟨C, (Real.tendsto_exp_atTop.eventually hc).mono fun t h ↦ (signal_test t C).mpr h⟩,
+    fun ⟨C, hc⟩ ↦
+    ⟨C, ((eventually_gt_atTop 0).and (Real.tendsto_log_atTop.eventually hc)).mono
+      fun x h ↦ by simpa only [Real.exp_log h.1] using (signal_test _ C).mp h.2⟩⟩
+
+private lemma conditions_of_bounded (C : ℝ) (hc : ∀ᶠ t in atTop, ‖signal t‖ ≤ C) :
+    Conditions :=
+  let ⟨R, hR⟩ := eventually_atTop.1 hc
+  let M := max C (mainBound * Real.exp (3 * R / 4))
+  have hb (t : ℝ) : ‖signal t‖ ≤ M :=
+    (le_total R t).elim (fun h ↦ (hR t h).trans (le_max_left _ _)) fun h ↦
+      (signal_bound _).trans ((mul_le_mul_of_nonneg_left
+        (Real.exp_le_exp.mpr (by linarith)) mainBound_pos.le).trans (le_max_right _ _))
+  have ht : Tendsto (fun n : ℕ ↦ (n : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop
+  (conditions_from_means ht (C := M ^ 2)
+    ((ht.eventually (eventually_gt_atTop 0)).mono fun n hn ↦
+      (window_square signal hn).symm.le.trans
+        ((integral_mono (window_l2 signal_localL2 hn).norm.integrable_sq
+          (integrable_const _) (fun t ↦ pow_le_pow_left₀ (norm_nonneg _) (hb t) 2)).trans_eq
+            (by simp)))).1
+
+/-- A pointwise fourth-root bound for the actual counting error is equivalent
+to the three hypotheses together with a compactly supported limiting law. -/
+theorem squarefree_compact_iff :
+    (error =O[atTop] fun x : ℝ ↦ x ^ (1 / 4 : ℝ)) ↔
+      Conditions ∧ ∃ ν : ProbabilityMeasure ℝ, Tendsto empirical atTop (𝓝 ν) ∧
+        IsCompact (ν : Measure ℝ).support :=
+  pointwise_iff_bounded.trans ⟨fun ⟨C, ht⟩ ↦
+    have hc := conditions_of_bounded C ht
+    let ⟨ν, hw, _⟩ := squarefree_distribution hc
+    have h₁ := support_upper ν hw 1 C <| ht.mono fun t h ↦
+      by simpa only [one_mul] using
+        (le_abs_self _).trans ((real_norm t).symm.le.trans h)
+    have h₂ := support_upper ν hw (-1) C <| ht.mono fun t h ↦
+      by simpa only [neg_one_mul] using
+        (neg_le_abs _).trans ((real_norm t).symm.le.trans h)
+    ⟨hc, ν, hw, (isCompact_Icc (a := -C) (b := C)).of_isClosed_subset
+      Measure.isClosed_support fun x hx ↦
+        ⟨by linarith [h₂ x hx], by linarith [h₁ x hx]⟩⟩,
+    fun ⟨hc, ν, hw, hk⟩ ↦
+      let ⟨C, hC⟩ := hk.exists_bound_of_continuousOn
+        (show ContinuousOn (fun t : ℝ ↦ t) _ from continuous_id.continuousOn)
+      have hb (τ : ℝ) (hτ : |τ| = 1) := support_recovery hc ν hw τ hτ C (C+1)
+        (lt_add_one C) fun x hx ↦ (le_abs_self _).trans
+          (by simpa only [abs_mul, hτ, one_mul, Real.norm_eq_abs] using hC x hx)
+      ⟨C+1, ((hb 1 (by norm_num)).and (hb (-1) (by norm_num))).mono fun t h ↦
+        (real_norm t).le.trans (abs_le.mpr ⟨by linarith [h.2], by linarith [h.1]⟩)⟩⟩
+
+end CompactSupport
+
+end Distribution
+
+end SquarefreeMean

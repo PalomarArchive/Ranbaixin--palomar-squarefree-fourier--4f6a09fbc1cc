@@ -1,0 +1,15 @@
+{
+  "challenge_module": "Challenge",
+  "solution_module": "Solution",
+  "theorem_names": [
+    "SquarefreeMean.squarefree_distribution",
+    "SquarefreeMean.squarefree_support",
+    "SquarefreeMean.squarefree_corollary",
+    "SquarefreeMean.squarefree_compact_iff"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
+}
